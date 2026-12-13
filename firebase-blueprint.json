@@ -1,0 +1,369 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account and academic author profile with PII isolation",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 200 },
+        "affiliation": { "type": "string", "maxLength": 240 },
+        "designation": { "type": "string", "maxLength": 160 },
+        "bio": { "type": "string", "maxLength": 2000 },
+        "orcidOrProfileUrl": { "type": "string", "maxLength": 300 },
+        "researchInterests": { "type": "array", "description": "Up to 10 legal research interest strings" },
+        "role": { "type": "string", "enum": ["author", "reviewer", "editor", "admin"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "affiliation", "designation", "bio", "orcidOrProfileUrl", "researchInterests", "role", "createdAt", "updatedAt"]
+    },
+    "AdminRegistry": {
+      "title": "AdminRegistry",
+      "description": "Trusted administrator registry keyed by user UID",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedBy", "createdAt"]
+    },
+    "StaffRole": {
+      "title": "StaffRole",
+      "description": "Trusted editorial and peer-reviewer registry managed by administrators",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["editor", "reviewer"] },
+        "expertise": { "type": "array", "description": "Up to 10 legal subject categories" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "expertise", "active", "createdAt", "updatedAt"]
+    },
+    "JournalSettings": {
+      "title": "JournalSettings",
+      "description": "Publicly readable journal configuration including configurable ISSN and Founder profile fields",
+      "type": "object",
+      "properties": {
+        "issn": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "journalName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "abbreviation": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "publisher": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "founderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "founderBio": { "type": "string", "maxLength": 3000 },
+        "founderAcademicBackground": { "type": "string", "maxLength": 2000 },
+        "founderResearchInterests": { "type": "array", "description": "Up to 10 strings" },
+        "founderProfileUrl": { "type": "string", "maxLength": 300 },
+        "callForPapersOpen": { "type": "boolean" },
+        "callForPapersTitle": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "callForPapersDeadline": { "type": "string", "maxLength": 120 },
+        "callForPapersNote": { "type": "string", "maxLength": 2000 },
+        "contactEmail": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "editorialOfficeLocation": { "type": "string", "maxLength": 240 },
+        "paymentUpiId": { "type": "string", "maxLength": 120 },
+        "paymentBeneficiaryName": { "type": "string", "maxLength": 160 },
+        "paymentBankDetails": { "type": "string", "maxLength": 600 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["issn", "journalName", "abbreviation", "publisher", "founderName", "founderBio", "founderAcademicBackground", "founderResearchInterests", "founderProfileUrl", "callForPapersOpen", "callForPapersTitle", "callForPapersDeadline", "callForPapersNote", "contactEmail", "editorialOfficeLocation", "paymentUpiId", "paymentBeneficiaryName", "paymentBankDetails", "updatedAt"]
+    },
+    "BoardMember": {
+      "title": "BoardMember",
+      "description": "Verified Editorial Board or Advisory Board member entry",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "roleTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "section": { "type": "string", "enum": ["Leadership", "Editorial Board", "Peer Review Panel", "Advisory Board"] },
+        "affiliation": { "type": "string", "maxLength": 240 },
+        "bio": { "type": "string", "maxLength": 2000 },
+        "displayOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "roleTitle", "section", "affiliation", "bio", "displayOrder", "createdAt", "updatedAt"]
+    },
+    "JournalIssue": {
+      "title": "JournalIssue",
+      "description": "Journal volume and issue metadata",
+      "type": "object",
+      "properties": {
+        "volume": { "type": "number" },
+        "issueNumber": { "type": "number" },
+        "year": { "type": "number" },
+        "period": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "status": { "type": "string", "enum": ["forthcoming", "current", "archived"] },
+        "publishedDate": { "type": "string", "maxLength": 64 },
+        "editorialNote": { "type": "string", "maxLength": 3000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["volume", "issueNumber", "year", "period", "title", "status", "publishedDate", "editorialNote", "createdAt", "updatedAt"]
+    },
+    "Publication": {
+      "title": "Publication",
+      "description": "Formally published research paper or general legal article",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 5, "maxLength": 320 },
+        "publicationType": { "type": "string", "enum": ["research_paper", "legal_article"] },
+        "authors": { "type": "array", "description": "Up to 10 author names" },
+        "affiliations": { "type": "array", "description": "Up to 10 author affiliations" },
+        "authorBio": { "type": "string", "maxLength": 2000, "description": "Optional author or publisher biography displayed on published record" },
+        "abstract": { "type": "string", "minLength": 20, "maxLength": 4000 },
+        "keywords": { "type": "array", "description": "Up to 10 keywords" },
+        "category": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "issueId": { "type": "string", "maxLength": 128 },
+        "volume": { "type": "number" },
+        "issueNumber": { "type": "number" },
+        "pageRange": { "type": "string", "maxLength": 40 },
+        "publicationDate": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "doi": { "type": "string", "maxLength": 160 },
+        "bodyText": { "type": "string", "minLength": 20, "maxLength": 60000 },
+        "manuscriptId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "publicationType", "authors", "affiliations", "abstract", "keywords", "category", "issueId", "volume", "issueNumber", "pageRange", "publicationDate", "doi", "bodyText", "manuscriptId", "createdAt", "updatedAt"]
+    },
+    "Manuscript": {
+      "title": "Manuscript",
+      "description": "Submitted manuscript with full author metadata (strictly concealed from blind reviewers)",
+      "type": "object",
+      "properties": {
+        "trackingId": { "type": "string", "minLength": 6, "maxLength": 40, "pattern": "^KJLR-[0-9]{4}-[A-Z0-9]{4,8}$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "authorEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 200 },
+        "affiliation": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "designation": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "coAuthors": { "type": "string", "maxLength": 1000 },
+        "authorBio": { "type": "string", "maxLength": 2000, "description": "Optional author or publisher biography submitted with manuscript (stripped during blind review)" },
+        "title": { "type": "string", "minLength": 5, "maxLength": 320 },
+        "abstract": { "type": "string", "minLength": 30, "maxLength": 4000 },
+        "keywords": { "type": "array", "description": "Up to 10 keywords" },
+        "category": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "submissionType": { "type": "string", "enum": ["research_paper", "legal_article"] },
+        "fileName": { "type": "string", "minLength": 3, "maxLength": 240 },
+        "fileSizeBytes": { "type": "number" },
+        "manuscriptContentText": { "type": "string", "maxLength": 60000 },
+        "originalityDeclared": { "type": "boolean" },
+        "copyrightConsent": { "type": "boolean" },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Submitted",
+            "Under Initial Screening",
+            "Under Peer Review",
+            "Revision Required",
+            "Accepted",
+            "Rejected",
+            "Published"
+          ]
+        },
+        "editorialNotes": { "type": "string", "maxLength": 4000 },
+        "assignedReviewerUids": { "type": "array", "description": "Up to 5 reviewer UIDs" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["trackingId", "authorUid", "authorName", "authorEmail", "affiliation", "designation", "coAuthors", "title", "abstract", "keywords", "category", "submissionType", "fileName", "fileSizeBytes", "manuscriptContentText", "originalityDeclared", "copyrightConsent", "status", "editorialNotes", "assignedReviewerUids", "createdAt", "updatedAt"]
+    },
+    "BlindReview": {
+      "title": "BlindReview",
+      "description": "Anonymized double-blind peer-review dossier strictly isolated from authors and stripped of author PII",
+      "type": "object",
+      "properties": {
+        "manuscriptId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trackingId": { "type": "string", "minLength": 6, "maxLength": 40, "pattern": "^KJLR-[0-9]{4}-[A-Z0-9]{4,8}$" },
+        "reviewerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "blindTitle": { "type": "string", "minLength": 5, "maxLength": 320 },
+        "blindAbstract": { "type": "string", "minLength": 20, "maxLength": 4000 },
+        "blindKeywords": { "type": "array", "description": "Up to 10 keywords" },
+        "category": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "blindContentText": { "type": "string", "maxLength": 60000 },
+        "blindFileName": { "type": "string", "minLength": 3, "maxLength": 240 },
+        "reviewStatus": { "type": "string", "enum": ["Assigned", "Completed"] },
+        "recommendation": { "type": "string", "enum": ["Pending", "Accept", "Minor Revision", "Major Revision", "Reject"] },
+        "commentsForAuthor": { "type": "string", "maxLength": 6000 },
+        "confidentialCommentsForEditor": { "type": "string", "maxLength": 6000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["manuscriptId", "trackingId", "reviewerUid", "blindTitle", "blindAbstract", "blindKeywords", "category", "blindContentText", "blindFileName", "reviewStatus", "recommendation", "commentsForAuthor", "confidentialCommentsForEditor", "createdAt", "updatedAt"]
+    },
+    "ManuscriptMessage": {
+      "title": "ManuscriptMessage",
+      "description": "Author-editor correspondence message for a specific manuscript",
+      "type": "object",
+      "properties": {
+        "manuscriptId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trackingId": { "type": "string", "minLength": 6, "maxLength": 40 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderRole": { "type": "string", "enum": ["author", "editor", "admin"] },
+        "senderLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["manuscriptId", "trackingId", "authorUid", "senderUid", "senderRole", "senderLabel", "body", "createdAt"]
+    },
+    "EmailNotification": {
+      "title": "EmailNotification",
+      "description": "Audit log of automated submission acknowledgements and editorial email notices",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 200 },
+        "trackingId": { "type": "string", "maxLength": 40 },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 240 },
+        "body": { "type": "string", "minLength": 5, "maxLength": 4000 },
+        "eventType": { "type": "string", "enum": ["submission_ack", "status_update", "revision_request", "editorial_decision", "publication_notice", "visibility_order_ack", "visibility_order_update"] },
+        "sentAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "recipientEmail", "trackingId", "subject", "body", "eventType", "sentAt"]
+    },
+    "NewsletterSubscriber": {
+      "title": "NewsletterSubscriber",
+      "description": "Public newsletter subscriber record",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 200 },
+        "subscribedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "subscribedAt"]
+    },
+    "ContactInquiry": {
+      "title": "ContactInquiry",
+      "description": "Public contact message or editorial board / reviewer application",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 200 },
+        "inquiryType": { "type": "string", "enum": ["General Inquiry", "Editorial Board Application", "Peer Reviewer Application", "Manuscript Query", "Permissions & Copyright"] },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 240 },
+        "message": { "type": "string", "minLength": 10, "maxLength": 4000 },
+        "status": { "type": "string", "enum": ["New", "Reviewed", "Responded"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "inquiryType", "subject", "message", "status", "createdAt"]
+    },
+    "VisibilityOrder": {
+      "title": "VisibilityOrder",
+      "description": "Optional Research Visibility Assistance service order (INR 399 / paper) managed strictly separately from KJLR peer review",
+      "type": "object",
+      "properties": {
+        "orderRef": { "type": "string", "minLength": 10, "maxLength": 40, "pattern": "^KJLR-RVA-[0-9]{4}-[A-Z0-9]{4,8}$" },
+        "userUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "authorEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 200 },
+        "contactNumber": { "type": "string", "minLength": 7, "maxLength": 32 },
+        "paperTitle": { "type": "string", "minLength": 5, "maxLength": 320 },
+        "abstract": { "type": "string", "minLength": 30, "maxLength": 4000 },
+        "pdfFileName": { "type": "string", "minLength": 5, "maxLength": 240 },
+        "pdfFileSizeBytes": { "type": "number" },
+        "preferredPlatforms": { "type": "array", "description": "Up to 3 academic platforms: SSRN – Elsevier, Academia.edu, Google Scholar" },
+        "authorConsent": { "type": "boolean" },
+        "paymentConfirmed": { "type": "boolean" },
+        "paymentReference": { "type": "string", "minLength": 4, "maxLength": 120 },
+        "serviceFeeInr": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["Pending Verification", "Verified / Paid", "Refunded"] },
+        "completionStatus": { "type": "string", "enum": ["Received", "In Progress", "Submitted to Platforms", "Completed", "Cancelled"] },
+        "platformLinks": { "type": "string", "maxLength": 2000 },
+        "adminNotes": { "type": "string", "maxLength": 3000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderRef", "userUid", "authorName", "authorEmail", "contactNumber", "paperTitle", "abstract", "pdfFileName", "pdfFileSizeBytes", "preferredPlatforms", "authorConsent", "paymentConfirmed", "paymentReference", "serviceFeeInr", "paymentStatus", "completionStatus", "platformLinks", "adminNotes", "createdAt", "updatedAt"]
+    },
+    "BlogPost": {
+      "title": "BlogPost",
+      "description": "Daily legal news dispatch, legal blog post, case update, or editorial note",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 5, "maxLength": 240 },
+        "postType": { "type": "string", "enum": ["Daily News", "Legal Blog", "Case Update", "Editorial Note", "Other"] },
+        "category": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "summary": { "type": "string", "minLength": 20, "maxLength": 600 },
+        "content": { "type": "string", "minLength": 40, "maxLength": 40000 },
+        "tags": { "type": "array", "description": "Up to 10 topic tags" },
+        "publishDate": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "sourceOrCitation": { "type": "string", "maxLength": 300 },
+        "featured": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["Published", "Draft"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "postType", "category", "authorName", "authorUid", "summary", "content", "tags", "publishDate", "sourceOrCitation", "featured", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles and author metadata"
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRegistry" },
+      "description": "Trusted administrator lookup table"
+    },
+    "/staff/{userId}": {
+      "schema": { "$ref": "#/entities/StaffRole" },
+      "description": "Trusted editor and reviewer role registry"
+    },
+    "/journalSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/JournalSettings" },
+      "description": "Journal configuration including configurable ISSN and Founder profile"
+    },
+    "/boardMembers/{memberId}": {
+      "schema": { "$ref": "#/entities/BoardMember" },
+      "description": "Verified editorial and advisory board members"
+    },
+    "/issues/{issueId}": {
+      "schema": { "$ref": "#/entities/JournalIssue" },
+      "description": "Published, current, and forthcoming journal issues"
+    },
+    "/publications/{pubId}": {
+      "schema": { "$ref": "#/entities/Publication" },
+      "description": "Published peer-reviewed research papers and general legal articles"
+    },
+    "/manuscripts/{manuscriptId}": {
+      "schema": { "$ref": "#/entities/Manuscript" },
+      "description": "Private manuscript submissions accessible only to submitting author, editors, and admins"
+    },
+    "/blindReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/BlindReview" },
+      "description": "Double-blind peer review dossiers accessible only to assigned reviewer, editors, and admins"
+    },
+    "/manuscriptMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ManuscriptMessage" },
+      "description": "Author-editor correspondence threads"
+    },
+    "/emailNotifications/{notifId}": {
+      "schema": { "$ref": "#/entities/EmailNotification" },
+      "description": "Automated acknowledgement and decision notification records"
+    },
+    "/newsletterSubscribers/{subId}": {
+      "schema": { "$ref": "#/entities/NewsletterSubscriber" },
+      "description": "Newsletter mailing list subscriptions"
+    },
+    "/contactInquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/ContactInquiry" },
+      "description": "Contact Us inquiries and Editorial/Reviewer applications"
+    },
+    "/visibilityOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/VisibilityOrder" },
+      "description": "Optional Research Visibility Assistance orders with PII isolated to owner and administrators"
+    },
+    "/blogPosts/{postId}": {
+      "schema": { "$ref": "#/entities/BlogPost" },
+      "description": "Daily legal news updates, legal blogs, case updates, and editorial notes"
+    }
+  }
+}

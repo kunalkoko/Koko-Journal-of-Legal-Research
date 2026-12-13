@@ -1,0 +1,6 @@
+{
+  "name": "Koko Journal of Legal Research (KJLR)",
+  "description": "Independent academic legal research journal published by Koko Legal Publications, founded by Kunal Koko. Advancing Legal Research, Knowledge and Justice.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
