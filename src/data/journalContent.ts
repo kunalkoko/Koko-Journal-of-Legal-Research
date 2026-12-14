@@ -1,11 +1,21 @@
 import type { BlogPost, JournalIssue, JournalSettings, Publication } from '../utils/journalLogic';
 
+const ASSET_BASE =
+  ((import.meta as ImportMeta & { env?: { BASE_URL?: string } }).env?.BASE_URL || './').replace(
+    /\/?$/,
+    '/'
+  );
+
+function resolveAssetPath(relativePath: string): string {
+  return `${ASSET_BASE}${relativePath.replace(/^\/+/, '')}`;
+}
+
 export const ASSETS = {
-  heroLibrary: '/src/assets/images/hero_legal_library_1797109113019.jpg',
-  journalCover: '/src/assets/images/journal_cover_art_1797109112013.jpg',
-  judicialArchitecture: '/src/assets/images/judicial_architecture_1797109113657.jpg',
-  legalMonographs: '/src/assets/images/legal_monographs_1797109114236.jpg',
-  paymentQrImage: '/assets/aistudio/WhatsApp_Image_2026-12-14_at_00.08.43_a56f5925.jpeg',
+  heroLibrary: resolveAssetPath('src/assets/images/hero_legal_library_1797109113019.jpg'),
+  journalCover: resolveAssetPath('src/assets/images/journal_cover_art_1797109112013.jpg'),
+  judicialArchitecture: resolveAssetPath('src/assets/images/judicial_architecture_1797109113657.jpg'),
+  legalMonographs: resolveAssetPath('src/assets/images/legal_monographs_1797109114236.jpg'),
+  paymentQrImage: resolveAssetPath('assets/aistudio/WhatsApp_Image_2026-12-14_at_00.08.43_a56f5925.jpeg'),
 } as const;
 
 export const DEFAULT_PAYMENT_UPI_ID = 'kunalgameing20050830@oksbi';
