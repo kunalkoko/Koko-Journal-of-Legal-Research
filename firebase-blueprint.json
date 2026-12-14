@@ -21,7 +21,7 @@
     },
     "AdminRegistry": {
       "title": "AdminRegistry",
-      "description": "Trusted administrator registry keyed by user UID",
+      "description": "Legacy read-only registry; Admin role is strictly restricted to the verified Journal Owner (kunal2005singhh@gmail.com)",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -302,6 +302,27 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "postType", "category", "authorName", "authorUid", "summary", "content", "tags", "publishDate", "sourceOrCitation", "featured", "status", "createdAt", "updatedAt"]
+    },
+    "EditorAccessRequest": {
+      "title": "EditorAccessRequest",
+      "description": "Permission request submitted by a signed-in user seeking Owner-approved Editor or Peer Reviewer Portal access",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicantName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "applicantEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 200 },
+        "affiliation": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "designation": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "requestedRole": { "type": "string", "enum": ["editor", "reviewer"] },
+        "expertise": { "type": "array", "description": "Up to 10 legal subject categories" },
+        "statement": { "type": "string", "minLength": 15, "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["Pending", "Approved", "Declined", "Revoked"] },
+        "reviewedByEmail": { "type": "string", "maxLength": 200 },
+        "reviewNote": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "applicantName", "applicantEmail", "affiliation", "designation", "requestedRole", "expertise", "statement", "status", "reviewedByEmail", "reviewNote", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -364,6 +385,10 @@
     "/blogPosts/{postId}": {
       "schema": { "$ref": "#/entities/BlogPost" },
       "description": "Daily legal news updates, legal blogs, case updates, and editorial notes"
+    },
+    "/editorAccessRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/EditorAccessRequest" },
+      "description": "Editor and Peer Reviewer access permission requests reviewed exclusively by the Journal Owner"
     }
   }
 }

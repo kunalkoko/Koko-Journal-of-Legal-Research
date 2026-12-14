@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  KeyRound,
   Lock,
   Mail,
   RefreshCw,
@@ -39,6 +40,83 @@ function GoogleMark() {
   );
 }
 
+/**
+ * Non-blocking email verification banner shown inside Portal for Email/Password
+ * accounts that have not yet clicked their verification link.
+ */
+export function EmailVerificationNotice() {
+  const { user, resendEmailVerificationLink, refreshVerificationStatus } = useJournal();
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+
+  if (!user || user.emailVerified) return null;
+
+  return (
+    <div className="bg-[#F4F3EE] border border-[#C5A34E] px-5 py-4 space-y-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-start gap-2.5 text-xs text-[#0B1F3A]">
+          <Mail className="w-4 h-4 text-[#8B6914] shrink-0 mt-0.5" aria-hidden="true" />
+          <p className="leading-relaxed">
+            <strong>Optional Email Verification:</strong> Your KJLR account ({user.email}) is active
+            and ready for manuscript submissions. Verify your inbox link anytime to confirm your
+            email address for editorial notifications.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              setError('');
+              setNotice('');
+              setBusy(true);
+              try {
+                await resendEmailVerificationLink();
+                setNotice(`Verification link sent to ${user.email}.`);
+              } catch (err) {
+                setError(mapFirebaseAuthError(err));
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="px-3 py-1.5 bg-[#0B1F3A] text-white text-xs font-medium hover:bg-[#132C50] disabled:opacity-60"
+          >
+            Resend Link
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              setError('');
+              setNotice('');
+              setBusy(true);
+              try {
+                const ok = await refreshVerificationStatus();
+                setNotice(
+                  ok
+                    ? 'Email verified successfully.'
+                    : 'Not verified yet — click the link in your inbox, then refresh.'
+                );
+              } catch (err) {
+                setError(mapFirebaseAuthError(err));
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#0B1F3A] text-[#0B1F3A] text-xs font-medium hover:bg-white disabled:opacity-60"
+          >
+            <RefreshCw className="w-3 h-3" aria-hidden="true" />
+            Refresh
+          </button>
+        </div>
+      </div>
+      {notice && <p className="text-xs text-emerald-800">{notice}</p>}
+      {error && <p className="text-xs text-red-700">{error}</p>}
+    </div>
+  );
+}
+
 interface AuthorAuthPanelProps {
   heading?: string;
   description?: string;
@@ -51,8 +129,8 @@ interface AuthorAuthPanelProps {
 }
 
 export function AuthorAuthPanel({
-  heading = 'Sign In with Google or Register to Upload Your Manuscript',
-  description = 'An active KJLR Author Account is required before uploading a manuscript so your tracking ID, Publisher Bio, peer-review updates, and correspondence stay linked permanently.',
+  heading = 'Sign In with Google or Register a KJLR Account',
+  description = 'Sign in or create a free KJLR Author Account so your manuscripts, tracking IDs, Publisher Bio, peer-review updates, and correspondence stay linked permanently.',
   defaultTab = 'register',
   initialName = '',
   initialEmail = '',
@@ -61,17 +139,15 @@ export function AuthorAuthPanel({
   onAuthenticated,
 }: AuthorAuthPanelProps) {
   const {
-    user,
     signIn,
     signInEmail,
     registerEmailAccount,
-    resendEmailVerificationLink,
-    refreshVerificationStatus,
-    signOut,
+    sendPasswordResetLink,
   } = useJournal();
 
   const [tab, setTab] = useState<'register' | 'signin'>(defaultTab);
-  const [showEmailForm, setShowEmailForm] = useState(!compact);
+  const [showEmailForm, setShowEmailForm] = useState(true);
+  const [showResetPrompt, setShowResetPrompt] = useState(false);
   const [fullName, setFullName] = useState(initialName);
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
@@ -120,8 +196,9 @@ export function AuthorAuthPanel({
         publisherBio,
       });
       setStatusMessage(
-        'Account registered! A verification link has been sent to your email. Verify your inbox and click "Refresh Verification Status" below (or use Continue with Google for instant access).'
+        'Account created and signed in! Your KJLR Author Account is active immediately.'
       );
+      onAuthenticated?.();
     } catch (err) {
       setAuthError(mapFirebaseAuthError(err));
     } finally {
@@ -148,107 +225,28 @@ export function AuthorAuthPanel({
     }
   };
 
-  // Signed in via Email/Password but email not verified yet
-  if (user && !user.emailVerified) {
-    return (
-      <div className="bg-[#0B1F3A] text-white border border-[#1E3A5F] p-6 sm:p-7 space-y-4">
-        <div className="flex items-start gap-3">
-          <Mail className="w-5 h-5 text-[#C5A34E] shrink-0 mt-0.5" aria-hidden="true" />
-          <div className="space-y-1">
-            <p className="text-[11px] uppercase tracking-[0.18em] text-[#C5A34E] font-semibold">
-              Email Verification Required
-            </p>
-            <h3 className="font-serif text-xl font-semibold text-white">
-              Verify {user.email} to Complete Manuscript Upload
-            </h3>
-            <p className="text-xs text-[#CBD5E1] leading-relaxed">
-              Your KJLR account is registered. Please open the verification link sent to{' '}
-              <strong className="text-white">{user.email}</strong>, then refresh below — or switch
-              to instant Google Sign-In.
-            </p>
-          </div>
-        </div>
-
-        {authError && (
-          <div role="alert" className="bg-red-950/60 border border-red-400/50 p-3 text-xs text-red-100">
-            {authError}
-          </div>
-        )}
-        {statusMessage && (
-          <div role="status" className="bg-white/10 border border-[#C5A34E]/60 p-3 text-xs text-[#F8FAFC]">
-            {statusMessage}
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center gap-3 pt-1">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={async () => {
-              setAuthError('');
-              setStatusMessage('');
-              setBusy(true);
-              try {
-                const verified = await refreshVerificationStatus();
-                if (verified) {
-                  setStatusMessage('Email verified! You can now upload your manuscript.');
-                  onAuthenticated?.();
-                } else {
-                  setStatusMessage('Not verified yet. Please click the link in your inbox and try again.');
-                }
-              } catch (err) {
-                setAuthError(mapFirebaseAuthError(err));
-              } finally {
-                setBusy(false);
-              }
-            }}
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#C5A34E] text-[#071324] text-xs font-semibold hover:bg-[#d6b765] disabled:opacity-60"
-          >
-            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-            Refresh Verification Status
-          </button>
-
-          <button
-            type="button"
-            disabled={busy}
-            onClick={async () => {
-              setAuthError('');
-              setBusy(true);
-              try {
-                await resendEmailVerificationLink();
-                setStatusMessage(`Verification email re-sent to ${user.email}.`);
-              } catch (err) {
-                setAuthError(mapFirebaseAuthError(err));
-              } finally {
-                setBusy(false);
-              }
-            }}
-            className="px-4 py-2.5 border border-white/30 text-white text-xs font-medium hover:bg-white/10 disabled:opacity-60"
-          >
-            Resend Email
-          </button>
-
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleGoogleSignIn}
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-white text-[#0B1F3A] text-xs font-semibold hover:bg-[#F4F3EE] disabled:opacity-60"
-          >
-            <GoogleMark />
-            Use Google Sign-In Instead
-          </button>
-
-          <button
-            type="button"
-            onClick={() => signOut()}
-            className="text-xs text-[#CBD5E1] underline underline-offset-4 hover:text-white ml-auto"
-          >
-            Sign Out
-          </button>
-        </div>
-      </div>
-    );
-  }
+  const handlePasswordReset = async () => {
+    setAuthError('');
+    setStatusMessage('');
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setFieldErrors({ email: 'Enter your registered email address first to receive a reset link.' });
+      return;
+    }
+    setFieldErrors({});
+    setBusy(true);
+    try {
+      await sendPasswordResetLink(cleanEmail);
+      setStatusMessage(
+        `Password reset email sent to ${cleanEmail}. Check your inbox (and spam folder) to choose a new password.`
+      );
+      setShowResetPrompt(false);
+    } catch (err) {
+      setAuthError(mapFirebaseAuthError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div className="bg-white border border-[#0B1F3A]/25 shadow-sm overflow-hidden">
@@ -256,7 +254,7 @@ export function AuthorAuthPanel({
       <div className="bg-[#0B1F3A] text-white px-6 py-5 space-y-1.5">
         <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.18em] text-[#C5A34E] font-semibold">
           <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          Author Account Required for Manuscript Upload
+          KJLR Secure Authentication
         </div>
         <h2 className="font-serif text-xl sm:text-2xl font-semibold text-white leading-snug">
           {heading}
@@ -278,7 +276,7 @@ export function AuthorAuthPanel({
           </button>
           <p className="text-[11px] text-[#64748B] flex items-center justify-center gap-1.5 text-center">
             <ShieldCheck className="w-3.5 h-3.5 text-[#8B6914] shrink-0" aria-hidden="true" />
-            Fastest option — automatically signs in existing authors or registers a new verified KJLR Author Account.
+            Fastest option — automatically signs in existing authors or registers a new KJLR Author Account.
           </p>
         </div>
 
@@ -315,7 +313,7 @@ export function AuthorAuthPanel({
           </div>
         )}
 
-        {showEmailForm && (
+        {(showEmailForm || !compact) && (
           <div className="space-y-4">
             <div
               role="tablist"
@@ -328,6 +326,7 @@ export function AuthorAuthPanel({
                 aria-selected={tab === 'register'}
                 onClick={() => {
                   setTab('register');
+                  setShowResetPrompt(false);
                   setFieldErrors({});
                   setAuthError('');
                 }}
@@ -346,6 +345,7 @@ export function AuthorAuthPanel({
                 aria-selected={tab === 'signin'}
                 onClick={() => {
                   setTab('signin');
+                  setShowResetPrompt(false);
                   setFieldErrors({});
                   setAuthError('');
                 }}
@@ -521,6 +521,48 @@ export function AuthorAuthPanel({
                   </div>
                 </div>
 
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowResetPrompt((v) => !v);
+                      setAuthError('');
+                    }}
+                    className="inline-flex items-center gap-1.5 text-[#0B1F3A] hover:text-[#8B6914] underline underline-offset-4 font-medium"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                    Forgot Password?
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab('register');
+                      setFieldErrors({});
+                      setAuthError('');
+                    }}
+                    className="text-[#475569] hover:text-[#0B1F3A]"
+                  >
+                    Need an account? Register &rarr;
+                  </button>
+                </div>
+
+                {showResetPrompt && (
+                  <div className="bg-[#F4F3EE] border border-[#D9D5C9] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <p className="text-xs text-[#334155]">
+                      Send a Firebase password reset link to{' '}
+                      <strong className="text-[#0B1F3A]">{email.trim() || 'your email above'}</strong>.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handlePasswordReset}
+                      className="px-3.5 py-2 bg-[#8B6914] text-white text-xs font-semibold hover:bg-[#755710] disabled:opacity-60 whitespace-nowrap"
+                    >
+                      Send Reset Email
+                    </button>
+                  </div>
+                )}
+
                 <button
                   type="submit"
                   disabled={busy}
@@ -540,6 +582,7 @@ export function AuthorAuthPanel({
 interface AuthorAuthModalProps {
   open: boolean;
   onClose: () => void;
+  defaultTab?: 'register' | 'signin';
   initialName?: string;
   initialEmail?: string;
   initialBio?: string;
@@ -550,11 +593,12 @@ interface AuthorAuthModalProps {
 export function AuthorAuthModal({
   open,
   onClose,
+  defaultTab = 'register',
   initialName = '',
   initialEmail = '',
   initialBio = '',
-  heading = 'Sign In or Register to Complete Manuscript Upload',
-  description = 'Your manuscript details and Publisher Bio are preserved. Sign in with Google or register a free KJLR account to submit your manuscript.',
+  heading = 'Sign In or Register — KJLR Account',
+  description = 'Sign in with Google or create a free KJLR account with email and password to submit manuscripts, track reviews, and manage your Publisher Bio.',
 }: AuthorAuthModalProps) {
   if (!open) return null;
 
@@ -575,6 +619,7 @@ export function AuthorAuthModal({
           <X className="w-5 h-5" aria-hidden="true" />
         </button>
         <AuthorAuthPanel
+          defaultTab={defaultTab}
           heading={heading}
           description={description}
           initialName={initialName}

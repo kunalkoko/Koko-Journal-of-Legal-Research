@@ -91,3 +91,47 @@ test('validates optional authorBio (<= 2000 chars) on manuscripts & publications
   assert.ok(msFn.includes('data.authorBio.size() <= 2000'));
   assert.equal(brFn.includes('authorBio'), false);
 });
+
+test('locks Admin exclusively to Owner email, blocks admins writes, and requires Owner-granted staff record for Editors/Reviewers', () => {
+  const usersBlock = rulesContent.slice(
+    rulesContent.indexOf('match /users/{userId}'),
+    rulesContent.indexOf('match /admins/{userId}')
+  );
+  const adminsBlock = rulesContent.slice(
+    rulesContent.indexOf('match /admins/{userId}'),
+    rulesContent.indexOf('match /staff/{userId}')
+  );
+  const msBlock = rulesContent.slice(
+    rulesContent.indexOf('match /manuscripts/{manuscriptId}'),
+    rulesContent.indexOf('match /blindReviews/{reviewId}')
+  );
+  assert.ok(usersBlock.includes('allow create: if isSignedIn()'));
+  assert.ok(usersBlock.includes("incoming().role == 'author' || isAdmin()"));
+  assert.ok(usersBlock.includes("incoming().role in ['author', 'reviewer', 'editor']"));
+  assert.ok(adminsBlock.includes('allow create: if false;'));
+  assert.ok(adminsBlock.includes('allow update: if false;'));
+  assert.ok(msBlock.includes('allow create: if isSignedIn()'));
+  assert.ok(msBlock.includes('incoming().authorUid == request.auth.uid'));
+  const isAdminFn = rulesContent.slice(
+    rulesContent.indexOf('function isAdmin()'),
+    rulesContent.indexOf('function isEditor()')
+  );
+  assert.ok(isAdminFn.includes('return isBootstrappedAdmin();'));
+  assert.equal(isAdminFn.includes('/admins/'), false);
+  assert.ok(rulesContent.includes("function isEditor() {\n      return isAdmin() || (\n        isSignedIn() &&"));
+  assert.ok(rulesContent.includes("function isReviewer() {\n      return isSignedIn() &&"));
+});
+
+test('secures editorAccessRequests collection with UID-bound pending creation and Owner-only approval/revocation', () => {
+  const reqBlock = rulesContent.slice(rulesContent.indexOf('match /editorAccessRequests/{requestId}'));
+  assert.ok(rulesContent.includes('function isValidEditorAccessRequest(data)'));
+  assert.ok(reqBlock.includes('existing().uid == request.auth.uid || isAdmin()'));
+  assert.ok(reqBlock.includes('isSignedIn() && resource.data.uid == request.auth.uid'));
+  assert.ok(reqBlock.includes("incoming().uid == request.auth.uid"));
+  assert.ok(reqBlock.includes("incoming().status == 'Pending'"));
+  assert.ok(reqBlock.includes("incoming().reviewedByEmail == ''"));
+  assert.ok(reqBlock.includes('allow update: if isAdmin()'));
+  assert.ok(reqBlock.includes('allow delete: if isAdmin()'));
+});
+
+

@@ -35,14 +35,13 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isBootstrappedAdmin() || (
-        isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      // Admin role is strictly exclusive to the verified Journal Owner (kunal2005singhh@gmail.com)
+      return isBootstrappedAdmin();
     }
 
     function isEditor() {
       return isAdmin() || (
-        isVerifiedUser() &&
+        isSignedIn() &&
         exists(/databases/$(database)/documents/staff/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role == 'editor' &&
         get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.active == true
@@ -50,7 +49,7 @@ service cloud.firestore {
     }
 
     function isReviewer() {
-      return isVerifiedUser() &&
+      return isSignedIn() &&
         exists(/databases/$(database)/documents/staff/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role == 'reviewer' &&
         get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.active == true;
@@ -413,16 +412,42 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidEditorAccessRequest(data) {
+      return data.keys().hasAll([
+        'uid', 'applicantName', 'applicantEmail', 'affiliation', 'designation',
+        'requestedRole', 'expertise', 'statement', 'status',
+        'reviewedByEmail', 'reviewNote', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'applicantName', 'applicantEmail', 'affiliation', 'designation',
+        'requestedRole', 'expertise', 'statement', 'status',
+        'reviewedByEmail', 'reviewNote', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      data.applicantName is string && data.applicantName.size() >= 2 && data.applicantName.size() <= 160 &&
+      isValidEmail(data.applicantEmail) &&
+      data.affiliation is string && data.affiliation.size() >= 2 && data.affiliation.size() <= 240 &&
+      data.designation is string && data.designation.size() >= 2 && data.designation.size() <= 160 &&
+      data.requestedRole in ['editor', 'reviewer'] &&
+      isBoundedStringList(data.expertise, 10) &&
+      data.statement is string && data.statement.size() >= 15 && data.statement.size() <= 2000 &&
+      data.status in ['Pending', 'Approved', 'Declined', 'Revoked'] &&
+      data.reviewedByEmail is string && data.reviewedByEmail.size() <= 200 &&
+      data.reviewNote is string && data.reviewNote.size() <= 1000 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     // =========================================================================
     // Collection Match Blocks (Exhaustive Coverage of firebase-blueprint.json)
     // =========================================================================
 
     match /users/{userId} {
-      allow get: if isVerifiedUser() && isValidId(userId) && (
+      allow get: if isSignedIn() && isValidId(userId) && (
         request.auth.uid == userId || isAdmin()
       );
       allow list: if isAdmin();
-      allow create: if isVerifiedUser() &&
+      allow create: if isSignedIn() &&
         isValidId(userId) &&
         request.auth.uid == userId &&
         isValidUserProfile(incoming()) &&
@@ -430,13 +455,13 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         (incoming().role == 'author' || isAdmin());
-      allow update: if isVerifiedUser() &&
+      allow update: if isSignedIn() &&
         isValidId(userId) &&
         isValidUserProfile(incoming()) &&
         incoming().uid == existing().uid &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
-          isAdmin() || (
+          (isAdmin() && (incoming().role in ['author', 'reviewer', 'editor'] || request.auth.uid == userId)) || (
             request.auth.uid == userId &&
             incoming().role == existing().role &&
             incoming().email == existing().email &&
@@ -450,15 +475,15 @@ service cloud.firestore {
     }
 
     match /admins/{userId} {
-      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow get: if isAdmin() && isValidId(userId);
       allow list: if isAdmin();
-      allow create: if isAdmin() && isValidId(userId) && isValidAdminRegistry(incoming()) && incoming().uid == userId && incoming().createdAt == request.time;
+      allow create: if false;
       allow update: if false;
       allow delete: if isAdmin() && isValidId(userId);
     }
 
     match /staff/{userId} {
-      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isEditor() || isAdmin());
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isEditor() || isAdmin());
       allow list: if isEditor() || isAdmin();
       allow create: if isAdmin() && isValidId(userId) && isValidStaffRole(incoming()) && incoming().uid == userId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isAdmin() && isValidId(userId) && isValidStaffRole(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'expertise', 'active', 'updatedAt']);
@@ -509,13 +534,13 @@ service cloud.firestore {
     }
 
     match /manuscripts/{manuscriptId} {
-      allow get: if isVerifiedUser() && isValidId(manuscriptId) && (
+      allow get: if isSignedIn() && isValidId(manuscriptId) && (
         existing().authorUid == request.auth.uid || isEditor() || isAdmin()
       );
-      allow list: if isVerifiedUser() && (
+      allow list: if isSignedIn() && (
         resource.data.authorUid == request.auth.uid || isEditor() || isAdmin()
       );
-      allow create: if isVerifiedUser() &&
+      allow create: if isSignedIn() &&
         isValidId(manuscriptId) &&
         isValidManuscript(incoming()) &&
         incoming().authorUid == request.auth.uid &&
@@ -524,7 +549,7 @@ service cloud.firestore {
         incoming().editorialNotes == '' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser() &&
+      allow update: if isSignedIn() &&
         isValidId(manuscriptId) &&
         isValidManuscript(incoming()) &&
         incoming().authorUid == existing().authorUid &&
@@ -550,10 +575,10 @@ service cloud.firestore {
     }
 
     match /blindReviews/{reviewId} {
-      allow get: if isVerifiedUser() && isValidId(reviewId) && (
+      allow get: if isSignedIn() && isValidId(reviewId) && (
         existing().reviewerUid == request.auth.uid || isEditor() || isAdmin()
       );
-      allow list: if isVerifiedUser() && (
+      allow list: if isSignedIn() && (
         resource.data.reviewerUid == request.auth.uid || isEditor() || isAdmin()
       );
       allow create: if (isAdmin() || isEditor()) &&
@@ -564,7 +589,7 @@ service cloud.firestore {
         incoming().recommendation == 'Pending' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser() &&
+      allow update: if isSignedIn() &&
         isValidId(reviewId) &&
         isValidBlindReview(incoming()) &&
         incoming().manuscriptId == existing().manuscriptId &&
@@ -591,13 +616,13 @@ service cloud.firestore {
     }
 
     match /manuscriptMessages/{messageId} {
-      allow get: if isVerifiedUser() && isValidId(messageId) && (
+      allow get: if isSignedIn() && isValidId(messageId) && (
         existing().authorUid == request.auth.uid || isEditor() || isAdmin()
       );
-      allow list: if isVerifiedUser() && (
+      allow list: if isSignedIn() && (
         resource.data.authorUid == request.auth.uid || isEditor() || isAdmin()
       );
-      allow create: if isVerifiedUser() &&
+      allow create: if isSignedIn() &&
         isValidId(messageId) &&
         isValidManuscriptMessage(incoming()) &&
         incoming().senderUid == request.auth.uid &&
@@ -616,13 +641,13 @@ service cloud.firestore {
     }
 
     match /emailNotifications/{notifId} {
-      allow get: if isVerifiedUser() && isValidId(notifId) && (
+      allow get: if isSignedIn() && isValidId(notifId) && (
         existing().recipientUid == request.auth.uid || isEditor() || isAdmin()
       );
-      allow list: if isVerifiedUser() && (
+      allow list: if isSignedIn() && (
         resource.data.recipientUid == request.auth.uid || isEditor() || isAdmin()
       );
-      allow create: if isVerifiedUser() &&
+      allow create: if isSignedIn() &&
         isValidId(notifId) &&
         isValidEmailNotification(incoming()) &&
         incoming().sentAt == request.time && (
@@ -661,9 +686,9 @@ service cloud.firestore {
 
     match /visibilityOrders/{orderId} {
       allow get: if isValidId(orderId) && (
-        isAdmin() || (isVerifiedUser() && existing().userUid == request.auth.uid)
+        isAdmin() || (isSignedIn() && existing().userUid == request.auth.uid)
       );
-      allow list: if isAdmin() || (isVerifiedUser() && resource.data.userUid == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userUid == request.auth.uid);
       allow create: if isValidId(orderId) &&
         isValidVisibilityOrder(incoming()) &&
         incoming().paymentStatus == 'Pending Verification' &&
@@ -672,7 +697,7 @@ service cloud.firestore {
         incoming().adminNotes == '' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time && (
-          (isVerifiedUser() && incoming().userUid == request.auth.uid) ||
+          (isSignedIn() && incoming().userUid == request.auth.uid) ||
           (!isSignedIn() && incoming().userUid == 'guest')
         );
       allow update: if isAdmin() &&
@@ -694,13 +719,13 @@ service cloud.firestore {
         existing().status == 'Published' ||
         isAdmin() ||
         isEditor() ||
-        (isVerifiedUser() && existing().authorUid == request.auth.uid)
+        (isSignedIn() && existing().authorUid == request.auth.uid)
       );
       allow list: if resource.data.status == 'Published' ||
         isAdmin() ||
         isEditor() ||
-        (isVerifiedUser() && resource.data.authorUid == request.auth.uid);
-      allow create: if isVerifiedUser() &&
+        (isSignedIn() && resource.data.authorUid == request.auth.uid);
+      allow create: if isSignedIn() &&
         isValidId(postId) &&
         isValidBlogPost(incoming()) &&
         incoming().authorUid == request.auth.uid &&
@@ -710,7 +735,7 @@ service cloud.firestore {
           isEditor() ||
           (incoming().status == 'Draft' && incoming().featured == false)
         );
-      allow update: if isVerifiedUser() &&
+      allow update: if isSignedIn() &&
         isValidId(postId) &&
         isValidBlogPost(incoming()) &&
         incoming().authorUid == existing().authorUid &&
@@ -735,6 +760,36 @@ service cloud.firestore {
           )
         );
       allow delete: if (isAdmin() || isEditor()) && isValidId(postId);
+    }
+
+    match /editorAccessRequests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (
+        existing().uid == request.auth.uid || isAdmin()
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && resource.data.uid == request.auth.uid
+      );
+      allow create: if isSignedIn() &&
+        isValidId(requestId) &&
+        isValidEditorAccessRequest(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().status == 'Pending' &&
+        incoming().reviewedByEmail == '' &&
+        incoming().reviewNote == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(requestId) &&
+        isValidEditorAccessRequest(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().applicantEmail == existing().applicantEmail &&
+        incoming().requestedRole == existing().requestedRole &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'reviewedByEmail', 'reviewNote', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(requestId);
     }
   }
 }

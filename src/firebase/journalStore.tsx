@@ -25,6 +25,7 @@ import {
   registerWithEmail,
   reloadCurrentUser,
   resendVerificationEmail,
+  sendPasswordReset,
   signInWithEmail,
   signInWithGoogle,
   signOutUser,
@@ -48,6 +49,8 @@ import {
   type BlogPostFormInput,
   type BoardMember,
   type ContactInquiry,
+  type EditorAccessRequest,
+  type EditorAccessRequestInput,
   type EmailNotification,
   type JournalIssue,
   type JournalSettings,
@@ -66,6 +69,11 @@ import {
   type VisibilityOrderFormInput,
   type VisibilityPaymentStatus,
 } from '../utils/journalLogic';
+import {
+  OFFICIAL_INQUIRY_EMAIL,
+  resolveInquiryRecipientEmail,
+  sendInquiryEmailDirect,
+} from '../utils/inquiryMailer';
 
 interface JournalContextValue {
   user: User | null;
@@ -91,6 +99,7 @@ interface JournalContextValue {
   notifications: EmailNotification[];
   usersList: UserProfile[];
   staffList: StaffMember[];
+  editorAccessRequests: EditorAccessRequest[];
   inquiries: ContactInquiry[];
   visibilityOrders: VisibilityOrder[];
   subscriberCount: number;
@@ -104,6 +113,7 @@ interface JournalContextValue {
   }) => Promise<void>;
   resendEmailVerificationLink: () => Promise<void>;
   refreshVerificationStatus: () => Promise<boolean>;
+  sendPasswordResetLink: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshPublicData: () => Promise<void>;
   refreshWorkspaceData: () => Promise<void>;
@@ -128,9 +138,36 @@ interface JournalContextValue {
   addBoardMember: (member: Omit<BoardMember, 'id' | 'createdAt' | 'updatedAt'>) => Promise<void>;
   deleteBoardMember: (memberId: string) => Promise<void>;
   saveJournalSettings: (nextSettings: JournalSettings) => Promise<void>;
-  assignStaffRole: (targetUser: UserProfile, role: UserRole, expertise: string[]) => Promise<void>;
+  assignStaffRole: (
+    targetUser: UserProfile,
+    role: Exclude<UserRole, 'admin'>,
+    expertise: string[]
+  ) => Promise<void>;
+  submitEditorAccessRequest: (input: EditorAccessRequestInput) => Promise<{
+    request: EditorAccessRequest;
+    emailDelivered: boolean;
+    activationRequired: boolean;
+    savedToCloud: boolean;
+  }>;
+  reviewEditorAccessRequest: (
+    request: EditorAccessRequest,
+    decision: 'Approved' | 'Declined' | 'Revoked',
+    reviewNote?: string
+  ) => Promise<void>;
   subscribeNewsletter: (email: string) => Promise<void>;
-  submitContactInquiry: (data: { name: string; email: string; inquiryType: ContactInquiry['inquiryType']; subject: string; message: string }) => Promise<void>;
+  submitContactInquiry: (data: {
+    name: string;
+    email: string;
+    inquiryType: ContactInquiry['inquiryType'];
+    subject: string;
+    message: string;
+  }) => Promise<{
+    inquiryId: string;
+    recipientEmail: string;
+    emailDelivered: boolean;
+    activationRequired: boolean;
+    savedToCloud: boolean;
+  }>;
   updateInquiryStatus: (inquiryId: string, status: ContactInquiry['status']) => Promise<void>;
   submitVisibilityOrder: (input: VisibilityOrderFormInput) => Promise<{ order: VisibilityOrder; ackEmail: EmailNotification; savedToCloud: boolean }>;
   updateVisibilityOrder: (
@@ -171,7 +208,6 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [staffRecord, setStaffRecord] = useState<StaffMember | null>(null);
-  const [isAdminDoc, setIsAdminDoc] = useState(false);
 
   const [loadingPublic, setLoadingPublic] = useState(true);
   const [loadingWorkspace, setLoadingWorkspace] = useState(false);
@@ -189,14 +225,16 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
   const [notifications, setNotifications] = useState<EmailNotification[]>([]);
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
   const [staffList, setStaffList] = useState<StaffMember[]>([]);
+  const [editorAccessRequests, setEditorAccessRequests] = useState<EditorAccessRequest[]>([]);
   const [inquiries, setInquiries] = useState<ContactInquiry[]>([]);
   const [visibilityOrders, setVisibilityOrders] = useState<VisibilityOrder[]>([]);
   const [subscriberCount, setSubscriberCount] = useState(0);
 
+  // Exclusive Owner-only Admin lock: ONLY kunal2005singhh@gmail.com (verified) holds Admin authority.
   const isBootstrappedAdmin = Boolean(
     user && user.emailVerified && user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
   );
-  const isAdmin = isBootstrappedAdmin || isAdminDoc;
+  const isAdmin = isBootstrappedAdmin;
   const isEditor = isAdmin || Boolean(staffRecord?.active && staffRecord.role === 'editor');
   const isReviewer = Boolean(staffRecord?.active && staffRecord.role === 'reviewer');
 
@@ -306,40 +344,47 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
       if (!firebaseUser) {
         setUserProfile(null);
         setStaffRecord(null);
-        setIsAdminDoc(false);
+        setEditorAccessRequests([]);
         setAuthReady(true);
         return;
       }
 
       try {
-        // Check admin & staff status
-        const [adminSnap, staffSnap, profileSnap] = await Promise.all([
-          getDoc(doc(db, 'admins', firebaseUser.uid)).catch(() => null),
+        // Check Owner-granted staff status & user profile (Admin is exclusively Owner email)
+        const [staffSnap, profileSnap] = await Promise.all([
           getDoc(doc(db, 'staff', firebaseUser.uid)).catch(() => null),
           getDoc(doc(db, 'users', firebaseUser.uid)).catch(() => null),
         ]);
 
-        const adminMatch =
-          Boolean(adminSnap?.exists()) ||
-          (firebaseUser.emailVerified &&
-            firebaseUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase());
-        setIsAdminDoc(Boolean(adminSnap?.exists()));
+        const adminMatch = Boolean(
+          firebaseUser.emailVerified &&
+            firebaseUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
+        );
         setStaffRecord(staffSnap?.exists() ? (staffSnap.data() as StaffMember) : null);
 
         if (profileSnap && profileSnap.exists()) {
           setUserProfile(profileSnap.data() as UserProfile);
-        } else if (firebaseUser.emailVerified && firebaseUser.email) {
+        } else if (firebaseUser.email) {
           let pendingBio = '';
+          let pendingName = '';
           try {
             pendingBio = sessionStorage.getItem('kjlr_pending_registration_bio') || '';
+            pendingName = sessionStorage.getItem('kjlr_pending_registration_name') || '';
             if (pendingBio) sessionStorage.removeItem('kjlr_pending_registration_bio');
+            if (pendingName) sessionStorage.removeItem('kjlr_pending_registration_name');
           } catch {
             // Ignore restricted storage
           }
           const initialRole: UserRole = adminMatch ? 'admin' : 'author';
           const newProfile: UserProfile = {
             uid: firebaseUser.uid,
-            displayName: firebaseUser.displayName || firebaseUser.email.split('@')[0],
+            displayName: (
+              firebaseUser.displayName ||
+              pendingName ||
+              firebaseUser.email.split('@')[0]
+            )
+              .trim()
+              .slice(0, 160),
             email: firebaseUser.email,
             affiliation: '',
             designation: '',
@@ -365,7 +410,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshWorkspaceData = useCallback(async () => {
-    if (!authReady || !user || !user.emailVerified) return;
+    if (!authReady || !user) return;
     setLoadingWorkspace(true);
     try {
       const uid = user.uid;
@@ -477,12 +522,13 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      // Admin-only collections: Users, Newsletter subscriber count & all Visibility Orders
+      // Owner-only collections: Users, Newsletter subscriber count, all Visibility Orders & Editor Permission Requests
       if (isAdmin) {
-        const [uSnap, subSnap, visSnap] = await Promise.all([
+        const [uSnap, subSnap, visSnap, reqSnap] = await Promise.all([
           getDocs(query(collection(db, 'users'), limit(150))).catch(() => null),
           getDocs(query(collection(db, 'newsletterSubscribers'), limit(200))).catch(() => null),
           getDocs(query(collection(db, 'visibilityOrders'), limit(150))).catch(() => null),
+          getDocs(query(collection(db, 'editorAccessRequests'), limit(150))).catch(() => null),
         ]);
         if (uSnap) {
           setUsersList(uSnap.docs.map((d) => d.data() as UserProfile));
@@ -495,13 +541,28 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
             visSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VisibilityOrder, 'id'>) }))
           );
         }
+        if (reqSnap) {
+          setEditorAccessRequests(
+            sortNewestFirst(
+              reqSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EditorAccessRequest, 'id'>) }))
+            )
+          );
+        }
       } else {
-        const visSnap = await getDocs(
-          query(collection(db, 'visibilityOrders'), where('userUid', '==', uid), limit(50))
-        ).catch(() => null);
+        const [visSnap, ownReqSnap] = await Promise.all([
+          getDocs(query(collection(db, 'visibilityOrders'), where('userUid', '==', uid), limit(50))).catch(() => null),
+          getDocs(query(collection(db, 'editorAccessRequests'), where('uid', '==', uid), limit(20))).catch(() => null),
+        ]);
         if (visSnap) {
           setVisibilityOrders(
             visSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VisibilityOrder, 'id'>) }))
+          );
+        }
+        if (ownReqSnap) {
+          setEditorAccessRequests(
+            sortNewestFirst(
+              ownReqSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EditorAccessRequest, 'id'>) }))
+            )
           );
         }
       }
@@ -514,14 +575,53 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
     refreshWorkspaceData();
   }, [refreshWorkspaceData]);
 
-  // Real-time live sync for Manuscripts (and Draft Blogs for Admins/Editors)
-  // so submitted manuscripts appear immediately in Admin Pending Approvals
-  // and Authors see live status updates immediately upon approval.
-  const verifiedUid = authReady && user && user.emailVerified ? user.uid : '';
+  // Real-time live sync for Manuscripts, Staff permissions, and Editor Access Requests
+  const activeUid = authReady && user ? user.uid : '';
   useEffect(() => {
-    if (!verifiedUid) return;
+    if (!activeUid) return;
 
     const unsubscribers: Array<() => void> = [];
+
+    // Live staff permission listener: unlocking or revoking Editor/Reviewer access applies immediately
+    unsubscribers.push(
+      onSnapshot(
+        doc(db, 'staff', activeUid),
+        (snap) => {
+          setStaffRecord(snap.exists() ? (snap.data() as StaffMember) : null);
+        },
+        (err) => console.error('Live staff permission listener error:', err)
+      )
+    );
+
+    if (isAdmin) {
+      unsubscribers.push(
+        onSnapshot(
+          query(collection(db, 'editorAccessRequests'), limit(150)),
+          (snap) => {
+            setEditorAccessRequests(
+              sortNewestFirst(
+                snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EditorAccessRequest, 'id'>) }))
+              )
+            );
+          },
+          (err) => console.error('Live admin editorAccessRequests listener error:', err)
+        )
+      );
+    } else {
+      unsubscribers.push(
+        onSnapshot(
+          query(collection(db, 'editorAccessRequests'), where('uid', '==', activeUid), limit(20)),
+          (snap) => {
+            setEditorAccessRequests(
+              sortNewestFirst(
+                snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EditorAccessRequest, 'id'>) }))
+              )
+            );
+          },
+          (err) => console.error('Live applicant editorAccessRequests listener error:', err)
+        )
+      );
+    }
 
     if (isAdmin || isEditor) {
       unsubscribers.push(
@@ -549,7 +649,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
     } else if (!isReviewer) {
       unsubscribers.push(
         onSnapshot(
-          query(collection(db, 'manuscripts'), where('authorUid', '==', verifiedUid), limit(50)),
+          query(collection(db, 'manuscripts'), where('authorUid', '==', activeUid), limit(50)),
           (snap) => {
             setManuscripts(
               sortNewestFirst(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Manuscript, 'id'>) })))
@@ -563,7 +663,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
     return () => {
       unsubscribers.forEach((unsub) => unsub());
     };
-  }, [verifiedUid, isAdmin, isEditor, isReviewer]);
+  }, [activeUid, isAdmin, isEditor, isReviewer]);
 
   const signIn = useCallback(async () => {
     await signInWithGoogle();
@@ -580,24 +680,53 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
       password: string;
       publisherBio?: string;
     }) => {
-      if (params.publisherBio?.trim()) {
-        try {
-          sessionStorage.setItem(
-            'kjlr_pending_registration_bio',
-            params.publisherBio.trim().slice(0, 2000)
-          );
-        } catch {
-          // Ignore storage error
+      const cleanName = params.fullName.trim().slice(0, 160);
+      const cleanBio = (params.publisherBio || '').trim().slice(0, 2000);
+      try {
+        if (cleanName) {
+          sessionStorage.setItem('kjlr_pending_registration_name', cleanName);
         }
+        if (cleanBio) {
+          sessionStorage.setItem('kjlr_pending_registration_bio', cleanBio);
+        }
+      } catch {
+        // Ignore storage error
       }
-      await registerWithEmail({
-        fullName: params.fullName,
+      const cred = await registerWithEmail({
+        fullName: cleanName,
         email: params.email,
         password: params.password,
       });
+      if (cred.user && cred.user.email) {
+        const profileRef = doc(db, 'users', cred.user.uid);
+        const existingSnap = await getDoc(profileRef).catch(() => null);
+        if (!existingSnap || !existingSnap.exists()) {
+          const newProfile: UserProfile = {
+            uid: cred.user.uid,
+            displayName: cleanName || cred.user.displayName || cred.user.email.split('@')[0],
+            email: cred.user.email,
+            affiliation: '',
+            designation: '',
+            bio: cleanBio,
+            orcidOrProfileUrl: '',
+            researchInterests: [],
+            role: 'author',
+          };
+          await setDoc(profileRef, {
+            ...newProfile,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }).catch(() => null);
+          setUserProfile(newProfile);
+        }
+      }
     },
     []
   );
+
+  const sendPasswordResetLink = useCallback(async (email: string) => {
+    await sendPasswordReset(email);
+  }, []);
 
   const resendEmailVerificationLink = useCallback(async () => {
     await resendVerificationEmail();
@@ -650,6 +779,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
     setNotifications([]);
     setUsersList([]);
     setStaffList([]);
+    setEditorAccessRequests([]);
     setInquiries([]);
     setVisibilityOrders([]);
   }, []);
@@ -681,9 +811,6 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
     async (input: ManuscriptFormInput, options?: { syncBioToProfile?: boolean }) => {
       if (!user) {
         throw new Error('Please sign in with Google or register an author account before uploading your manuscript.');
-      }
-      if (!user.emailVerified) {
-        throw new Error('Please verify your email address (or sign in with Google) to complete manuscript upload.');
       }
 
       const trackingId = generateTrackingId();
@@ -813,8 +940,8 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
 
   const publishManuscriptAsPublication = useCallback(
     async (manuscript: Manuscript, params?: PublishManuscriptParams): Promise<Publication> => {
-      if (!user || !user.emailVerified || !(isAdmin || isEditor)) {
-        throw new Error('Only a verified KJLR Administrator or Editor can approve and publish manuscripts live.');
+      if (!user || !(isAdmin || isEditor)) {
+        throw new Error('Only the Journal Owner or an Owner-approved KJLR Editor can approve and publish manuscripts live.');
       }
 
       // Deduplicate: if a live publication already exists for this manuscript, ensure status is Published and return it
@@ -907,7 +1034,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
     async (manuscriptId: string, status: ManuscriptStatus, editorialNotes: string) => {
       const target = manuscripts.find((m) => m.id === manuscriptId);
       if (!target) return;
-      if (user && user.emailVerified && (isEditor || isAdmin)) {
+      if (user && (isEditor || isAdmin)) {
         // Selecting "Published" always creates the live publication on the website atomically
         if (status === 'Published') {
           await publishManuscriptAsPublication(target, { editorialNotes });
@@ -1069,8 +1196,8 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
 
   const createPublication = useCallback(
     async (pub: Omit<Publication, 'id' | 'createdAt' | 'updatedAt'>): Promise<Publication> => {
-      if (!user || !user.emailVerified || !(isAdmin || isEditor)) {
-        throw new Error('Only a verified KJLR Administrator or Editor can publish directly to the live archive.');
+      if (!user || !(isAdmin || isEditor)) {
+        throw new Error('Only the Journal Owner or an Owner-approved KJLR Editor can publish directly to the live archive.');
       }
       const pubId = makeDocId('pub');
       const sanitized = sanitizePublicationInput(pub);
@@ -1182,21 +1309,18 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const assignStaffRole = useCallback(
-    async (targetUser: UserProfile, role: UserRole, expertise: string[]) => {
+    async (targetUser: UserProfile, role: Exclude<UserRole, 'admin'>, expertise: string[]) => {
       if (!user || !isAdmin) return;
+      if (targetUser.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
+        return;
+      }
       try {
         const batch = writeBatch(db);
         batch.update(doc(db, 'users', targetUser.uid), {
           role,
           updatedAt: serverTimestamp(),
         });
-        if (role === 'admin') {
-          batch.set(doc(db, 'admins', targetUser.uid), {
-            uid: targetUser.uid,
-            grantedBy: user.uid,
-            createdAt: serverTimestamp(),
-          });
-        } else if (role === 'editor' || role === 'reviewer') {
+        if (role === 'editor' || role === 'reviewer') {
           batch.set(doc(db, 'staff', targetUser.uid), {
             uid: targetUser.uid,
             displayName: targetUser.displayName,
@@ -1225,6 +1349,196 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
     [user, isAdmin, staffList, refreshWorkspaceData]
   );
 
+  const submitEditorAccessRequest = useCallback(
+    async (input: EditorAccessRequestInput) => {
+      if (!user) {
+        throw new Error('Please sign in or register an account before requesting Editor Portal permission.');
+      }
+      const reqId = makeDocId('edreq');
+      const expertise = parseKeywords(input.expertiseText).slice(0, 10);
+      const roleLabel = input.requestedRole === 'editor' ? 'Editorial Desk (Editor)' : 'Double-Blind Peer Reviewer';
+
+      const requestData: EditorAccessRequest = {
+        id: reqId,
+        uid: user.uid,
+        applicantName: input.applicantName.trim().slice(0, 160),
+        applicantEmail: input.applicantEmail.trim().slice(0, 200),
+        affiliation: input.affiliation.trim().slice(0, 240),
+        designation: input.designation.trim().slice(0, 160),
+        requestedRole: input.requestedRole,
+        expertise,
+        statement: input.statement.trim().slice(0, 2000),
+        status: 'Pending',
+        reviewedByEmail: '',
+        reviewNote: '',
+      };
+
+      const { id: _reqId, ...reqFields } = requestData;
+      const recipientEmail = resolveInquiryRecipientEmail(OFFICIAL_INQUIRY_EMAIL);
+
+      const [cloudResult, emailResult] = await Promise.allSettled([
+        setDoc(doc(db, 'editorAccessRequests', reqId), {
+          ...reqFields,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }),
+        sendInquiryEmailDirect(
+          {
+            name: requestData.applicantName,
+            email: requestData.applicantEmail,
+            inquiryType:
+              input.requestedRole === 'editor'
+                ? 'Editorial Board Application'
+                : 'Peer Reviewer Application',
+            subject: `Portal Permission Request: ${roleLabel} — ${requestData.applicantName}`,
+            message: [
+              `Applicant: ${requestData.applicantName} (${requestData.applicantEmail})`,
+              `Requested Portal Access: ${roleLabel}`,
+              `Affiliation: ${requestData.affiliation}`,
+              `Designation: ${requestData.designation}`,
+              `Legal Expertise: ${expertise.join(', ')}`,
+              '',
+              'Statement of Credentials & Purpose:',
+              requestData.statement,
+              '',
+              'To approve or decline this permission request with 1 click, sign in as Journal Owner (kunal2005singhh@gmail.com) and open Portal -> Journal Administration -> Editor Permissions.',
+            ].join('\n'),
+          },
+          reqId,
+          recipientEmail
+        ),
+      ]);
+
+      const savedToCloud = cloudResult.status === 'fulfilled';
+      if (!savedToCloud) {
+        handleFirestoreError(cloudResult.reason, OperationType.CREATE, `editorAccessRequests/${reqId}`);
+      }
+
+      const emailDispatch =
+        emailResult.status === 'fulfilled'
+          ? emailResult.value
+          : {
+              delivered: false,
+              recipient: recipientEmail,
+              activationRequired: false,
+              message: 'Email notification could not be sent.',
+            };
+
+      setEditorAccessRequests((prev) => [requestData, ...prev.filter((r) => r.id !== reqId)]);
+
+      return {
+        request: requestData,
+        emailDelivered: emailDispatch.delivered,
+        activationRequired: emailDispatch.activationRequired,
+        savedToCloud,
+      };
+    },
+    [user]
+  );
+
+  const reviewEditorAccessRequest = useCallback(
+    async (
+      request: EditorAccessRequest,
+      decision: 'Approved' | 'Declined' | 'Revoked',
+      reviewNote = ''
+    ) => {
+      if (!user || !isAdmin) return;
+      const cleanNote = reviewNote.trim().slice(0, 1000);
+      const roleLabel = request.requestedRole === 'editor' ? 'Editorial Desk (Editor)' : 'Double-Blind Peer Reviewer';
+      const notifId = makeDocId('edperm');
+
+      try {
+        const userDocSnap = await getDoc(doc(db, 'users', request.uid)).catch(() => null);
+        const batch = writeBatch(db);
+
+        batch.update(doc(db, 'editorAccessRequests', request.id), {
+          status: decision,
+          reviewedByEmail: BOOTSTRAPPED_ADMIN_EMAIL,
+          reviewNote: cleanNote,
+          updatedAt: serverTimestamp(),
+        });
+
+        if (decision === 'Approved') {
+          batch.set(doc(db, 'staff', request.uid), {
+            uid: request.uid,
+            displayName: request.applicantName.trim().slice(0, 160),
+            role: request.requestedRole,
+            expertise: request.expertise.slice(0, 10),
+            active: true,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          if (userDocSnap?.exists()) {
+            batch.update(doc(db, 'users', request.uid), {
+              role: request.requestedRole,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } else if (decision === 'Revoked') {
+          batch.set(doc(db, 'staff', request.uid), {
+            uid: request.uid,
+            displayName: request.applicantName.trim().slice(0, 160),
+            role: request.requestedRole,
+            expertise: request.expertise.slice(0, 10),
+            active: false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          if (userDocSnap?.exists()) {
+            batch.update(doc(db, 'users', request.uid), {
+              role: 'author',
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+
+        const notifSubject =
+          decision === 'Approved'
+            ? `KJLR Portal Permission Granted — ${roleLabel}`
+            : decision === 'Revoked'
+              ? `KJLR Portal Permission Revoked — ${roleLabel}`
+              : `KJLR Portal Permission Update — ${roleLabel}`;
+        const notifBody =
+          decision === 'Approved'
+            ? `Dear ${request.applicantName},\n\nThe Journal Owner (${BOOTSTRAPPED_ADMIN_EMAIL}) has approved your request for ${roleLabel} access on Koko Journal of Legal Research (KJLR). Your portal workspace is now unlocked.\n\n${cleanNote ? `Owner Note: ${cleanNote}\n\n` : ''}Warm regards,\nKoko Journal of Legal Research`
+            : decision === 'Revoked'
+              ? `Dear ${request.applicantName},\n\nYour ${roleLabel} portal access on Koko Journal of Legal Research (KJLR) has been revoked by the Journal Owner. Your account remains active as an Author.\n\n${cleanNote ? `Owner Note: ${cleanNote}\n\n` : ''}Koko Journal of Legal Research`
+              : `Dear ${request.applicantName},\n\nYour request for ${roleLabel} access on Koko Journal of Legal Research (KJLR) was not approved at this time.\n\n${cleanNote ? `Owner Note: ${cleanNote}\n\n` : ''}Koko Journal of Legal Research`;
+
+        const notifPayload = {
+          recipientUid: request.uid,
+          recipientEmail: request.applicantEmail,
+          trackingId: request.id.slice(0, 40),
+          subject: notifSubject.slice(0, 240),
+          body: notifBody.slice(0, 4000),
+          eventType: 'status_update' as const,
+          sentAt: serverTimestamp(),
+        };
+        batch.set(doc(db, 'emailNotifications', notifId), notifPayload);
+
+        await batch.commit();
+
+        setEditorAccessRequests((prev) =>
+          prev.map((r) =>
+            r.id === request.id
+              ? {
+                  ...r,
+                  status: decision,
+                  reviewedByEmail: BOOTSTRAPPED_ADMIN_EMAIL,
+                  reviewNote: cleanNote,
+                }
+              : r
+          )
+        );
+        setNotifications((prev) => [{ id: notifId, ...notifPayload }, ...prev]);
+        await refreshWorkspaceData();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `editorAccessRequests/${request.id}`);
+      }
+    },
+    [user, isAdmin, refreshWorkspaceData]
+  );
+
   const subscribeNewsletter = useCallback(async (email: string) => {
     const subId = makeDocId('sub');
     try {
@@ -1247,6 +1561,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
       message: string;
     }) => {
       const inqId = makeDocId('inq');
+      const recipientEmail = resolveInquiryRecipientEmail(OFFICIAL_INQUIRY_EMAIL);
       const payload = {
         name: data.name.trim().slice(0, 160),
         email: data.email.trim().slice(0, 200),
@@ -1256,11 +1571,48 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
         status: 'New' as const,
         createdAt: serverTimestamp(),
       };
-      try {
-        await setDoc(doc(db, 'contactInquiries', inqId), payload);
-      } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `contactInquiries/${inqId}`);
+
+      const [cloudResult, emailResult] = await Promise.allSettled([
+        setDoc(doc(db, 'contactInquiries', inqId), payload),
+        sendInquiryEmailDirect(
+          {
+            name: payload.name,
+            email: payload.email,
+            inquiryType: payload.inquiryType,
+            subject: payload.subject,
+            message: payload.message,
+          },
+          inqId,
+          recipientEmail
+        ),
+      ]);
+
+      const savedToCloud = cloudResult.status === 'fulfilled';
+      const emailDispatch =
+        emailResult.status === 'fulfilled'
+          ? emailResult.value
+          : {
+              delivered: false,
+              recipient: recipientEmail,
+              activationRequired: false,
+              message: 'Email relay could not be reached.',
+            };
+
+      if (!savedToCloud && !emailDispatch.delivered && !emailDispatch.activationRequired) {
+        handleFirestoreError(
+          cloudResult.status === 'rejected' ? cloudResult.reason : new Error(emailDispatch.message),
+          OperationType.CREATE,
+          `contactInquiries/${inqId}`
+        );
       }
+
+      return {
+        inquiryId: inqId,
+        recipientEmail: emailDispatch.recipient,
+        emailDelivered: emailDispatch.delivered,
+        activationRequired: emailDispatch.activationRequired,
+        savedToCloud,
+      };
     },
     []
   );
@@ -1279,8 +1631,8 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
       const orderRef = generateVisibilityOrderRef();
       const orderId = makeDocId('rva');
       const notifId = makeDocId('rva_ack');
-      const signedInVerified = Boolean(user && user.emailVerified);
-      const userUid = signedInVerified && user ? user.uid : 'guest';
+      const signedInUser = Boolean(user);
+      const userUid = signedInUser && user ? user.uid : 'guest';
 
       const orderData: VisibilityOrder = {
         id: orderId,
@@ -1316,7 +1668,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
 
       try {
         const { id: _orderId, ...orderFields } = orderData;
-        if (signedInVerified) {
+        if (signedInUser) {
           const { id: _nId, ...notifFields } = ackEmail;
           const batch = writeBatch(db);
           batch.set(doc(db, 'visibilityOrders', orderId), {
@@ -1426,8 +1778,8 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
 
   const createBlogPost = useCallback(
     async (input: BlogPostFormInput): Promise<BlogPost> => {
-      if (!user || !user.emailVerified) {
-        throw new Error('Please sign in with your verified Google account to upload a blog or news post.');
+      if (!user) {
+        throw new Error('Please sign in with Google or your registered KJLR account to upload a blog or news post.');
       }
       const postId = makeDocId('blog');
       const canPublishDirectly = isAdmin || isEditor;
@@ -1468,7 +1820,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
 
   const updateBlogPost = useCallback(
     async (postId: string, input: BlogPostFormInput) => {
-      if (!user || !user.emailVerified) return;
+      if (!user) return;
       const canManageAll = isAdmin || isEditor;
       const cleanTags = parseKeywords(input.tagsText).slice(0, 10);
       const baseUpdates = {
@@ -1585,6 +1937,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
     notifications,
     usersList,
     staffList,
+    editorAccessRequests,
     inquiries,
     visibilityOrders,
     subscriberCount,
@@ -1593,6 +1946,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
     registerEmailAccount,
     resendEmailVerificationLink,
     refreshVerificationStatus,
+    sendPasswordResetLink,
     signOut,
     refreshPublicData,
     refreshWorkspaceData,
@@ -1615,6 +1969,8 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
     deleteBoardMember,
     saveJournalSettings,
     assignStaffRole,
+    submitEditorAccessRequest,
+    reviewEditorAccessRequest,
     subscribeNewsletter,
     submitContactInquiry,
     updateInquiryStatus,

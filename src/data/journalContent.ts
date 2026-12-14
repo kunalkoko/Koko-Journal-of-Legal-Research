@@ -42,7 +42,7 @@ export const DEFAULT_JOURNAL_SETTINGS: JournalSettings = {
   callForPapersDeadline: 'Rolling Editorial Intake — Open for 2026',
   callForPapersNote:
     'Koko Journal of Legal Research invites original, unpublished research papers, doctrinal analyses, case-law commentaries, and comparative legal studies from law students, advocates, academicians, legal practitioners, and independent researchers across India and internationally.',
-  contactEmail: 'Kunal2005singhh@gmail.com',
+  contactEmail: 'kunal2005singhh@gmail.com',
   editorialOfficeLocation: 'Koko Legal Publications · Gwalior, Madhya Pradesh, India',
   paymentUpiId: DEFAULT_PAYMENT_UPI_ID,
   paymentBeneficiaryName: 'Kunal · Koko Legal Publications',

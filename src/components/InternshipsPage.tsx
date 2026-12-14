@@ -81,7 +81,7 @@ export function InternshipsPage({ onNavigate }: InternshipsPageProps) {
         note.trim() ? `Research Interests / Note: ${note.trim()}` : 'Research Interests / Note: Not specified.',
       ].join('\n');
 
-      await submitContactInquiry({
+      const res = await submitContactInquiry({
         name: fullName.trim(),
         email: email.trim(),
         inquiryType: 'General Inquiry',
@@ -91,7 +91,7 @@ export function InternshipsPage({ onNavigate }: InternshipsPageProps) {
 
       setSubmitState('success');
       setFeedback(
-        'Interest recorded. You will be notified at this email address when KJLR opens applications for the inaugural internship cohort.'
+        `Interest recorded and forwarded to ${res.recipientEmail}. You will be notified when KJLR opens applications for the inaugural internship cohort.`
       );
       setFullName('');
       setEmail('');

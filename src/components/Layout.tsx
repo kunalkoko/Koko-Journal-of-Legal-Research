@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Clock, Menu, Search, X } from 'lucide-react';
+import { Clock, LogIn, LogOut, Menu, Search, X } from 'lucide-react';
 import { useJournal } from '../firebase/journalStore';
 import { formatLiveDateTime } from '../utils/journalLogic';
+import { AuthorAuthModal } from './AuthorAuthPanel';
 import { JournalLogo } from './JournalLogo';
 
 export type RoutePage =
@@ -49,8 +50,9 @@ interface LayoutProps {
 }
 
 export function Layout({ currentPage, onNavigate, children }: LayoutProps) {
-  const { settings, user, effectiveRole } = useJournal();
+  const { settings, user, userProfile, effectiveRole, isAdmin, signOut } = useJournal();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [now, setNow] = useState<Date>(() => new Date());
 
   useEffect(() => {
@@ -69,7 +71,10 @@ export function Layout({ currentPage, onNavigate, children }: LayoutProps) {
     { label: 'Internships', page: 'internships' },
     { label: 'Editorial Board', page: 'editorial-board' },
     { label: 'Policies', page: 'author-guidelines' },
-    { label: user ? `Portal (${effectiveRole})` : 'Portal', page: 'portal' },
+    {
+      label: user ? (isAdmin ? 'Portal (Owner)' : `Portal (${effectiveRole})`) : 'Portal',
+      page: 'portal',
+    },
   ];
 
   const handleLinkClick = (page: RoutePage) => {
@@ -110,17 +115,48 @@ export function Layout({ currentPage, onNavigate, children }: LayoutProps) {
               </span>
             </div>
 
-            <div className="flex items-center gap-4 shrink-0">
+            <div className="flex items-center gap-3 sm:gap-4 shrink-0">
               <span className="hidden md:inline text-[#94A3B8] font-mono">
                 ISSN: {settings.issn}
               </span>
               <button
                 type="button"
                 onClick={() => handleLinkClick('blog')}
-                className="text-[#C5A34E] hover:text-white font-medium transition-colors whitespace-nowrap"
+                className="hidden sm:inline text-[#C5A34E] hover:text-white font-medium transition-colors whitespace-nowrap"
               >
                 Daily News &amp; Blog &rarr;
               </button>
+              <span aria-hidden="true" className="hidden sm:inline text-[#475569]">|</span>
+              {user ? (
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => handleLinkClick('portal')}
+                    className="text-white hover:text-[#C5A34E] font-medium transition-colors whitespace-nowrap max-w-[140px] truncate"
+                    title={user.email || 'Account'}
+                  >
+                    {userProfile?.displayName || user.displayName || user.email?.split('@')[0] || 'Account'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => signOut()}
+                    className="inline-flex items-center gap-1 text-[#CBD5E1] hover:text-white transition-colors whitespace-nowrap"
+                    title="Sign Out"
+                  >
+                    <LogOut className="w-3 h-3" aria-hidden="true" />
+                    <span className="hidden sm:inline">Sign Out</span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setAuthModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 text-white hover:text-[#C5A34E] font-medium transition-colors whitespace-nowrap"
+                >
+                  <LogIn className="w-3.5 h-3.5 text-[#C5A34E]" aria-hidden="true" />
+                  Sign In / Register
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -245,6 +281,34 @@ export function Layout({ currentPage, onNavigate, children }: LayoutProps) {
               <button type="button" onClick={() => handleLinkClick('portal')} className="text-left py-2 text-[#0B1F3A] font-medium">Author &amp; Editorial Portal</button>
               <button type="button" onClick={() => handleLinkClick('contact')} className="text-left py-2 text-[#334155]">Contact Us</button>
             </div>
+            <div className="pt-3 border-t border-[#E6E3DA] flex items-center justify-between gap-3">
+              {user ? (
+                <>
+                  <span className="text-xs text-[#475569] truncate">{user.email}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      signOut();
+                    }}
+                    className="px-3.5 py-2 border border-[#D9D5C9] text-xs font-medium text-[#0B1F3A] hover:bg-[#F4F3EE]"
+                  >
+                    Sign Out
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setAuthModalOpen(true);
+                  }}
+                  className="w-full py-2.5 bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#132C50]"
+                >
+                  Sign In / Register Account
+                </button>
+              )}
+            </div>
           </nav>
         )}
         </header>
@@ -283,7 +347,14 @@ export function Layout({ currentPage, onNavigate, children }: LayoutProps) {
                 </div>
                 <div>
                   <dt className="inline text-[#C5A34E]">Editorial Contact: </dt>
-                  <dd className="inline text-[#E2E8F0]">{settings.contactEmail}</dd>
+                  <dd className="inline text-[#E2E8F0]">
+                    <a
+                      href={`mailto:${settings.contactEmail}`}
+                      className="hover:text-white underline underline-offset-4"
+                    >
+                      {settings.contactEmail}
+                    </a>
+                  </dd>
                 </div>
               </dl>
             </div>
@@ -349,6 +420,14 @@ export function Layout({ currentPage, onNavigate, children }: LayoutProps) {
           </div>
         </div>
       </footer>
+
+      <AuthorAuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        defaultTab="signin"
+        heading="Sign In or Register — KJLR Account"
+        description="Use your Google account or register with email & password to submit research papers, publish legal blog drafts, and track manuscript status."
+      />
     </div>
   );
 }

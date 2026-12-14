@@ -9,7 +9,6 @@ import {
   Copy,
   Edit3,
   FileUp,
-  LogIn,
   Newspaper,
   Plus,
   Search,
@@ -32,6 +31,7 @@ import {
   type BlogPostType,
 } from '../utils/journalLogic';
 import type { RoutePage } from './Layout';
+import { AuthorAuthPanel } from './AuthorAuthPanel';
 import { WritingInstructionsSidebar } from './WritingInstructionsSidebar';
 
 const BLOG_CATEGORIES: string[] = [
@@ -52,7 +52,7 @@ export function BlogUploadComposer({
   onCancelEdit,
   onSuccess,
 }: BlogUploadComposerProps) {
-  const { user, userProfile, isAdmin, isEditor, signIn, createBlogPost, updateBlogPost } = useJournal();
+  const { user, userProfile, isAdmin, isEditor, createBlogPost, updateBlogPost } = useJournal();
   const canPublishDirectly = isAdmin || isEditor;
 
   const [title, setTitle] = useState(editingPost?.title || '');
@@ -209,29 +209,11 @@ export function BlogUploadComposer({
 
   if (!user) {
     return (
-      <div className="bg-white border border-[#D9D5C9] p-6 sm:p-8 space-y-4">
-        <div className="space-y-1">
-          <p className="text-xs uppercase tracking-widest text-[#8B6914] font-semibold">
-            Daily News &amp; Blog Upload Desk
-          </p>
-          <h2 className="font-serif text-2xl text-[#0B1F3A] font-semibold">
-            Sign In to Upload Daily Legal News or Blog Posts
-          </h2>
-          <p className="text-sm text-[#475569] leading-relaxed max-w-2xl">
-            Sign in with your Google account to upload daily legal news, case updates, or blog
-            posts. The Publisher &amp; Editorial Board can publish live immediately; registered
-            contributors can upload drafts for editorial approval.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => signIn()}
-          className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0B1F3A] text-white text-sm font-medium hover:bg-[#132C50] transition-colors"
-        >
-          <LogIn className="w-4 h-4" />
-          Sign In with Google
-        </button>
-      </div>
+      <AuthorAuthPanel
+        defaultTab="signin"
+        heading="Sign In or Register to Upload Daily Legal News or Blog Posts"
+        description="Sign in with Google or create a free KJLR account with email & password to upload daily legal news, case updates, or blog drafts. The Publisher & Editorial Board can publish live immediately; registered contributors submit drafts for approval."
+      />
     );
   }
 

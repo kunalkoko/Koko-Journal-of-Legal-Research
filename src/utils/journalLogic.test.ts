@@ -23,6 +23,7 @@ import {
   mapFirebaseAuthError,
   buildPublicationPayloadFromManuscript,
   sanitizePublicationInput,
+  validateEditorAccessRequest,
   type BlogPost,
   type Manuscript,
   type Publication,
@@ -679,13 +680,22 @@ test('validateRegistrationInput, validateEmailSignInInput, and mapFirebaseAuthEr
   assert.ok(badLogin.errors.password);
 
   assert.ok(
-    mapFirebaseAuthError({ code: 'auth/operation-not-allowed' }).includes('Continue with Google')
+    mapFirebaseAuthError({ code: 'auth/operation-not-allowed' }).includes('Firebase Console')
   );
   assert.ok(
     mapFirebaseAuthError({ code: 'auth/popup-blocked' }).includes('popup')
   );
   assert.ok(
     mapFirebaseAuthError({ code: 'auth/email-already-in-use' }).includes('already exists')
+  );
+  assert.ok(
+    mapFirebaseAuthError({ code: 'auth/unauthorized-domain' }, 'example.github.io').includes('example.github.io')
+  );
+  assert.ok(
+    mapFirebaseAuthError({ code: 'auth/account-exists-with-different-credential' }).includes('different sign-in method')
+  );
+  assert.ok(
+    mapFirebaseAuthError({ code: 'auth/network-request-failed' }).includes('Network error')
   );
 });
 
@@ -736,3 +746,36 @@ test('buildPublicationPayloadFromManuscript enforces Firestore bounds and preser
   assert.equal(sanitized.authors[0], 'KJLR Contributor');
   assert.equal(sanitized.affiliations[0].length, 160);
 });
+
+test('validateEditorAccessRequest enforces credentials, expertise, and editor/reviewer role bounds', () => {
+  const invalid = validateEditorAccessRequest({
+    applicantName: 'A',
+    applicantEmail: 'not-an-email',
+    affiliation: '',
+    designation: 'X',
+    requestedRole: 'editor',
+    expertiseText: '   ',
+    statement: 'Too short',
+  });
+  assert.equal(invalid.valid, false);
+  assert.ok(invalid.errors.applicantName);
+  assert.ok(invalid.errors.applicantEmail);
+  assert.ok(invalid.errors.affiliation);
+  assert.ok(invalid.errors.designation);
+  assert.ok(invalid.errors.expertiseText);
+  assert.ok(invalid.errors.statement);
+
+  const valid = validateEditorAccessRequest({
+    applicantName: 'Dr. Meera Deshmukh',
+    applicantEmail: 'meera.deshmukh@law.edu',
+    affiliation: 'National Law University, Delhi',
+    designation: 'Associate Professor of Constitutional Law',
+    requestedRole: 'editor',
+    expertiseText: 'Constitutional Law, Administrative Law, Human Rights Law',
+    statement:
+      'Over 8 years of peer-review and editorial experience across constitutional and comparative public law journals.',
+  });
+  assert.equal(valid.valid, true);
+  assert.deepEqual(valid.errors, {});
+});
+

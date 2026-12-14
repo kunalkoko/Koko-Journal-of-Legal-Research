@@ -6,34 +6,41 @@ import {
   Edit3,
   ExternalLink,
   EyeOff,
+  Lock,
   LogIn,
   LogOut,
   Mail,
   Send,
   Shield,
+  ShieldCheck,
   Trash2,
   UserCheck,
+  UserPlus,
+  XCircle,
 } from 'lucide-react';
+import { BOOTSTRAPPED_ADMIN_EMAIL } from '../firebase/firebase';
 import { useJournal } from '../firebase/journalStore';
 import {
   computePublicationStats,
   LEGAL_CATEGORIES,
   MANUSCRIPT_STATUSES,
+  mapFirebaseAuthError,
   parseKeywords,
+  validateEditorAccessRequest,
   VISIBILITY_COMPLETION_STATUSES,
   VISIBILITY_PAYMENT_STATUSES,
   type BlogPost,
+  type EditorAccessRequestedRole,
   type JournalSettings,
   type Manuscript,
   type ManuscriptStatus,
   type PublicationType,
   type ReviewRecommendation,
-  type UserRole,
   type VisibilityCompletionStatus,
   type VisibilityPaymentStatus,
 } from '../utils/journalLogic';
 import type { RoutePage } from './Layout';
-import { AuthorAuthModal } from './AuthorAuthPanel';
+import { AuthorAuthModal, AuthorAuthPanel, EmailVerificationNotice } from './AuthorAuthPanel';
 import { BlogUploadComposer } from './BlogAndNewsPage';
 
 type PortalTab = 'author' | 'reviewer' | 'editorial' | 'admin' | 'visibility-admin';
@@ -73,6 +80,7 @@ export function PortalDashboard({
     notifications,
     usersList,
     staffList,
+    editorAccessRequests,
     inquiries,
     visibilityOrders,
     subscriberCount,
@@ -93,6 +101,8 @@ export function PortalDashboard({
     deleteBoardMember,
     saveJournalSettings,
     assignStaffRole,
+    submitEditorAccessRequest,
+    reviewEditorAccessRequest,
     updateInquiryStatus,
     updateVisibilityOrder,
     deleteVisibilityOrder,
@@ -117,6 +127,15 @@ export function PortalDashboard({
     else if (isReviewer) setActiveTab('reviewer');
     else setActiveTab('author');
   }, [authReady, user?.uid, isAdmin, isEditor, isReviewer]);
+
+  // Enforce strict Owner-only isolation: non-owners can never remain on admin tabs
+  useEffect(() => {
+    if (!isAdmin && (activeTab === 'admin' || activeTab === 'visibility-admin')) {
+      setActiveTab('author');
+    } else if (!isReviewer && !isAdmin && activeTab === 'reviewer') {
+      setActiveTab('author');
+    }
+  }, [activeTab, isAdmin, isReviewer]);
 
   // Author Profile state
   const [profileDisplayName, setProfileDisplayName] = useState(userProfile?.displayName || '');
@@ -162,6 +181,7 @@ export function PortalDashboard({
   // Admin sub-tabs (default directly to Pending Approvals for 1-click publishing)
   const [adminSubTab, setAdminSubTab] = useState<
     | 'approvals'
+    | 'permissions'
     | 'overview'
     | 'issues'
     | 'publications'
@@ -178,6 +198,33 @@ export function PortalDashboard({
   const [lastPublishedPaper, setLastPublishedPaper] = useState<{ id: string; title: string } | null>(
     null
   );
+
+  // Permission-based Editor / Reviewer access request form state (for applicants)
+  const [permApplicantName, setPermApplicantName] = useState('');
+  const [permApplicantEmail, setPermApplicantEmail] = useState('');
+  const [permAffiliation, setPermAffiliation] = useState('');
+  const [permDesignation, setPermDesignation] = useState('');
+  const [permRequestedRole, setPermRequestedRole] = useState<EditorAccessRequestedRole>('editor');
+  const [permExpertiseText, setPermExpertiseText] = useState('');
+  const [permStatement, setPermStatement] = useState('');
+  const [permFormErrors, setPermFormErrors] = useState<Record<string, string>>({});
+  const [permSubmitting, setPermSubmitting] = useState(false);
+  const [permSubmitNotice, setPermSubmitNotice] = useState('');
+  const [permOwnerNoteDraft, setPermOwnerNoteDraft] = useState<Record<string, string>>({});
+  const [permBusyId, setPermBusyId] = useState('');
+
+  useEffect(() => {
+    if (!user) return;
+    setPermApplicantName((prev) => prev || userProfile?.displayName || user.displayName || '');
+    setPermApplicantEmail((prev) => prev || user.email || userProfile?.email || '');
+    setPermAffiliation((prev) => prev || userProfile?.affiliation || '');
+    setPermDesignation((prev) => prev || userProfile?.designation || '');
+    setPermExpertiseText((prev) =>
+      prev || (userProfile?.researchInterests && userProfile.researchInterests.length > 0
+        ? userProfile.researchInterests.join(', ')
+        : '')
+    );
+  }, [user, userProfile]);
 
   // Admin forms
   const [newIssueVol, setNewIssueVol] = useState(1);
@@ -209,6 +256,8 @@ export function PortalDashboard({
   const [settingsForm, setSettingsForm] = useState<JournalSettings>(settings);
   const [adminToast, setAdminToast] = useState('');
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [portalAuthBusy, setPortalAuthBusy] = useState(false);
+  const [portalAuthError, setPortalAuthError] = useState('');
 
   // Visibility Orders Admin dashboard state
   const [visPaymentFilter, setVisPaymentFilter] = useState<'All' | VisibilityPaymentStatus>('All');
@@ -279,7 +328,20 @@ export function PortalDashboard({
     [blogPosts]
   );
 
+  const pendingPermissionRequests = useMemo(
+    () => editorAccessRequests.filter((r) => r.status === 'Pending'),
+    [editorAccessRequests]
+  );
+
+  const myAccessRequests = useMemo(
+    () => (user ? editorAccessRequests.filter((r) => r.uid === user.uid) : []),
+    [editorAccessRequests, user]
+  );
+  const latestMyAccessRequest = myAccessRequests[0] || null;
+  const hasPendingMyAccessRequest = myAccessRequests.some((r) => r.status === 'Pending');
+
   const totalPendingApprovals = pendingApprovalManuscripts.length + pendingDraftBlogs.length;
+  const totalOwnerAlerts = totalPendingApprovals + pendingPermissionRequests.length;
 
   const flashNotice = (msg: string) => {
     setAdminToast(msg);
@@ -348,8 +410,10 @@ export function PortalDashboard({
           </h1>
           <p className="text-sm text-[#475569]">
             {user
-              ? `Signed in as ${user.email} · Active Role: ${effectiveRole.toUpperCase()}`
-              : 'Sign in with Google to access persistent manuscript tracking, double-blind peer review, and journal administration.'}
+              ? isAdmin
+                ? `Signed in as ${user.email} · Journal Owner (Exclusive Administrator)`
+                : `Signed in as ${user.email} · Active Role: ${effectiveRole.toUpperCase()}`
+              : 'Sign in with Google or register with Email & Password to access your Author Dashboard, track manuscript decisions, or request Editorial Portal permission.'}
           </p>
         </div>
 
@@ -376,11 +440,22 @@ export function PortalDashboard({
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => signIn()}
-                className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0B1F3A] text-white text-sm font-medium hover:bg-[#132C50]"
+                disabled={portalAuthBusy}
+                onClick={async () => {
+                  setPortalAuthError('');
+                  setPortalAuthBusy(true);
+                  try {
+                    await signIn();
+                  } catch (err) {
+                    setPortalAuthError(mapFirebaseAuthError(err));
+                  } finally {
+                    setPortalAuthBusy(false);
+                  }
+                }}
+                className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0B1F3A] text-white text-sm font-medium hover:bg-[#132C50] disabled:opacity-60"
               >
                 <LogIn className="w-4 h-4" />
-                Sign In with Google
+                {portalAuthBusy ? 'Connecting...' : 'Sign In with Google'}
               </button>
               <button
                 type="button"
@@ -393,6 +468,37 @@ export function PortalDashboard({
           )}
         </div>
       </div>
+
+      {portalAuthError && (
+        <div
+          role="alert"
+          className="bg-red-50 border border-red-300 px-5 py-3.5 text-sm text-red-900 flex items-start justify-between gap-3"
+        >
+          <div className="flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
+            <span>{portalAuthError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPortalAuthError('')}
+            className="text-xs font-medium text-red-800 underline shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {user ? (
+        <EmailVerificationNotice />
+      ) : (
+        <div className="max-w-2xl">
+          <AuthorAuthPanel
+            defaultTab="signin"
+            heading="Sign In or Register — KJLR Portal"
+            description="Authenticate with Google or your email & password to view your Author Dashboard, manage your Publisher Bio, track manuscript decisions, or access assigned Editorial & Review desks."
+          />
+        </div>
+      )}
 
       {publishError && (
         <div
@@ -451,7 +557,7 @@ export function PortalDashboard({
         </div>
       )}
 
-      {/* Role Workspace Switcher */}
+      {/* Role Workspace Switcher — Admin options are strictly visible ONLY to the Journal Owner */}
       <div className="flex flex-wrap items-center gap-1 p-1 bg-[#F4F3EE] border border-[#E6E3DA] w-fit">
         <button
           type="button"
@@ -462,15 +568,17 @@ export function PortalDashboard({
         >
           Author Dashboard
         </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('reviewer')}
-          className={`px-4 py-2 text-xs font-medium whitespace-nowrap transition-colors ${
-            activeTab === 'reviewer' ? 'bg-[#0B1F3A] text-white' : 'text-[#334155] hover:text-[#0B1F3A]'
-          }`}
-        >
-          Double-Blind Reviewer Desk
-        </button>
+        {(isReviewer || isAdmin) && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('reviewer')}
+            className={`px-4 py-2 text-xs font-medium whitespace-nowrap transition-colors ${
+              activeTab === 'reviewer' ? 'bg-[#0B1F3A] text-white' : 'text-[#334155] hover:text-[#0B1F3A]'
+            }`}
+          >
+            Double-Blind Reviewer Desk
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setActiveTab('editorial')}
@@ -478,33 +586,41 @@ export function PortalDashboard({
             activeTab === 'editorial' ? 'bg-[#0B1F3A] text-white' : 'text-[#334155] hover:text-[#0B1F3A]'
           }`}
         >
-          Editorial Desk
+          {isEditor || isAdmin
+            ? 'Editorial Desk'
+            : hasPendingMyAccessRequest
+              ? 'Editor Access (Pending)'
+              : 'Editor Portal Access'}
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            setSettingsForm(settings);
-            setActiveTab('admin');
-          }}
-          className={`px-4 py-2 text-xs font-medium whitespace-nowrap transition-colors ${
-            activeTab === 'admin' ? 'bg-[#0B1F3A] text-white' : 'text-[#334155] hover:text-[#0B1F3A]'
-          }`}
-        >
-          Journal Administration
-          {isAdmin && totalPendingApprovals > 0 ? ` (${totalPendingApprovals} Pending)` : ''}
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('visibility-admin')}
-          className={`px-4 py-2 text-xs font-medium whitespace-nowrap transition-colors ${
-            activeTab === 'visibility-admin'
-              ? 'bg-[#0B1F3A] text-white'
-              : 'text-[#334155] hover:text-[#0B1F3A]'
-          }`}
-        >
-          Visibility Orders Admin
-          {isAdmin && visibilityOrders.length > 0 ? ` (${visibilityOrders.length})` : ''}
-        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => {
+              setSettingsForm(settings);
+              setActiveTab('admin');
+            }}
+            className={`px-4 py-2 text-xs font-medium whitespace-nowrap transition-colors ${
+              activeTab === 'admin' ? 'bg-[#0B1F3A] text-white' : 'text-[#334155] hover:text-[#0B1F3A]'
+            }`}
+          >
+            Journal Administration
+            {totalOwnerAlerts > 0 ? ` (${totalOwnerAlerts} Pending)` : ''}
+          </button>
+        )}
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('visibility-admin')}
+            className={`px-4 py-2 text-xs font-medium whitespace-nowrap transition-colors ${
+              activeTab === 'visibility-admin'
+                ? 'bg-[#0B1F3A] text-white'
+                : 'text-[#334155] hover:text-[#0B1F3A]'
+            }`}
+          >
+            Visibility Orders Admin
+            {visibilityOrders.length > 0 ? ` (${visibilityOrders.length})` : ''}
+          </button>
+        )}
       </div>
 
       {/* =====================================================================
@@ -1141,13 +1257,334 @@ export function PortalDashboard({
       {activeTab === 'editorial' && (
         <div className="space-y-6">
           {!isEditor && !isAdmin ? (
-            <div className="bg-white border border-[#E6E3DA] p-10 text-center space-y-3">
-              <Shield className="w-8 h-8 text-[#8B6914] mx-auto" />
-              <h2 className="font-serif text-2xl text-[#0B1F3A]">Authorized Editorial Access Only</h2>
-              <p className="text-sm text-[#64748B] max-w-md mx-auto">
-                Sign in with an approved KJLR Editor or Administrator account to screen manuscripts,
-                assign double-blind peer reviewers, record decisions, and publish accepted papers.
-              </p>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+              <div className="lg:col-span-5 space-y-5">
+                <div className="bg-white border border-[#E6E3DA] p-6 space-y-4">
+                  <div className="flex items-center gap-2.5 text-[#8B6914]">
+                    <Lock className="w-5 h-5 shrink-0" />
+                    <span className="text-xs uppercase tracking-widest font-semibold">
+                      Permission-Gated Editorial Portal
+                    </span>
+                  </div>
+                  <h2 className="font-serif text-2xl text-[#0B1F3A] font-semibold">
+                    Owner Approval Required for Editor Access
+                  </h2>
+                  <p className="text-sm text-[#475569] leading-relaxed">
+                    Access to the KJLR <strong>Editorial Desk</strong> and{' '}
+                    <strong>Double-Blind Peer Reviewer Desk</strong> is strictly permission-based.
+                    Submit a request with your academic or legal credentials — once the Journal
+                    Owner reviews and approves your permission, your Editorial workspace unlocks
+                    here automatically in real time.
+                  </p>
+                  <div className="bg-[#F4F3EE] border border-[#E6E3DA] p-4 space-y-2 text-xs text-[#334155]">
+                    <p className="font-semibold text-[#0B1F3A]">How Permission Access Works:</p>
+                    <ol className="list-decimal pl-4 space-y-1">
+                      <li>Sign in with Google or your registered KJLR email account.</li>
+                      <li>Submit your Editor or Peer Reviewer permission request below.</li>
+                      <li>
+                        Your request is delivered directly to the Journal Owner&rsquo;s approval
+                        queue and email.
+                      </li>
+                      <li>
+                        Once approved by the Owner, your Editorial Desk unlocks immediately.
+                      </li>
+                    </ol>
+                  </div>
+                </div>
+
+                {/* Live status tracker for user's own permission requests */}
+                {user && latestMyAccessRequest && (
+                  <div className="bg-white border border-[#C5A34E] p-6 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs uppercase tracking-widest text-[#8B6914] font-semibold">
+                        Your Latest Permission Request
+                      </p>
+                      <span
+                        className={`px-2.5 py-0.5 text-[11px] font-semibold border ${
+                          latestMyAccessRequest.status === 'Pending'
+                            ? 'bg-amber-50 text-amber-900 border-amber-300'
+                            : latestMyAccessRequest.status === 'Approved'
+                              ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
+                              : 'bg-red-50 text-red-900 border-red-300'
+                        }`}
+                      >
+                        {latestMyAccessRequest.status === 'Pending'
+                          ? 'Pending Owner Approval'
+                          : latestMyAccessRequest.status}
+                      </span>
+                    </div>
+                    <p className="font-serif text-lg text-[#0B1F3A] font-semibold">
+                      {latestMyAccessRequest.requestedRole === 'editor'
+                        ? 'Editorial Desk (Editor) Permission'
+                        : 'Double-Blind Peer Reviewer Permission'}
+                    </p>
+                    <p className="text-xs text-[#475569]">
+                      Applicant: {latestMyAccessRequest.applicantName} ·{' '}
+                      {latestMyAccessRequest.affiliation} ({latestMyAccessRequest.designation})
+                    </p>
+                    <p className="text-xs text-[#64748B]">
+                      Expertise: {latestMyAccessRequest.expertise.join(', ')}
+                    </p>
+                    {latestMyAccessRequest.reviewNote && (
+                      <div className="bg-[#FBFBF9] border border-[#E6E3DA] p-3 text-xs text-[#334155]">
+                        <strong className="text-[#0B1F3A]">Owner Review Note: </strong>
+                        {latestMyAccessRequest.reviewNote}
+                      </div>
+                    )}
+                    {latestMyAccessRequest.status === 'Pending' && (
+                      <p className="text-xs text-[#64748B]">
+                        Your request is awaiting review by the Journal Owner. As soon as permission
+                        is granted, this page will automatically unlock the Editorial Desk.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="lg:col-span-7">
+                {!user ? (
+                  <div className="bg-white border border-[#E6E3DA] p-8 space-y-4">
+                    <div className="flex items-center gap-2 text-[#0B1F3A]">
+                      <UserPlus className="w-5 h-5 text-[#8B6914]" />
+                      <h3 className="font-serif text-xl font-semibold">
+                        Sign In to Request Editorial Portal Permission
+                      </h3>
+                    </div>
+                    <p className="text-sm text-[#475569]">
+                      Editorial permissions are tied securely to your verified KJLR account UID.
+                      Sign in with Google or register an Email &amp; Password account to apply for
+                      Editor or Peer Reviewer portal access.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setAuthModalOpen(true)}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#132C50]"
+                    >
+                      <LogIn className="w-4 h-4" />
+                      Sign In / Register Account
+                    </button>
+                  </div>
+                ) : hasPendingMyAccessRequest ? (
+                  <div className="bg-white border border-[#E6E3DA] p-8 space-y-4">
+                    <div className="flex items-center gap-2 text-[#8B6914]">
+                      <ShieldCheck className="w-5 h-5" />
+                      <h3 className="font-serif text-xl text-[#0B1F3A] font-semibold">
+                        Permission Request Received — Awaiting Owner Approval
+                      </h3>
+                    </div>
+                    <p className="text-sm text-[#475569] leading-relaxed">
+                      You already have an active Editorial / Reviewer permission request under
+                      review by the Journal Owner. No further action is required — once approved,
+                      your portal role updates immediately without creating a new account.
+                    </p>
+                    {permSubmitNotice && (
+                      <div
+                        role="status"
+                        className="bg-emerald-50 border border-emerald-300 p-4 text-xs text-emerald-950"
+                      >
+                        {permSubmitNotice}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setPermSubmitNotice('');
+                      const validation = validateEditorAccessRequest({
+                        applicantName: permApplicantName,
+                        applicantEmail: permApplicantEmail,
+                        affiliation: permAffiliation,
+                        designation: permDesignation,
+                        requestedRole: permRequestedRole,
+                        expertiseText: permExpertiseText,
+                        statement: permStatement,
+                      });
+                      if (!validation.valid) {
+                        setPermFormErrors(validation.errors);
+                        return;
+                      }
+                      setPermFormErrors({});
+                      setPermSubmitting(true);
+                      try {
+                        const result = await submitEditorAccessRequest({
+                          applicantName: permApplicantName,
+                          applicantEmail: permApplicantEmail,
+                          affiliation: permAffiliation,
+                          designation: permDesignation,
+                          requestedRole: permRequestedRole,
+                          expertiseText: permExpertiseText,
+                          statement: permStatement,
+                        });
+                        setPermStatement('');
+                        setPermSubmitNotice(
+                          result.emailDelivered
+                            ? 'Permission request submitted! It is now queued in the Journal Owner approval console and emailed directly to the Owner.'
+                            : 'Permission request saved in the Journal Owner approval queue. You will get immediate portal access once the Owner approves.'
+                        );
+                        flashNotice('Editor Portal permission request submitted to the Journal Owner.');
+                      } catch (err) {
+                        setPermFormErrors({
+                          form:
+                            err instanceof Error
+                              ? err.message
+                              : 'Unable to submit permission request right now.',
+                        });
+                      } finally {
+                        setPermSubmitting(false);
+                      }
+                    }}
+                    className="bg-white border border-[#E6E3DA] p-6 sm:p-8 space-y-4"
+                  >
+                    <div className="border-b border-[#E6E3DA] pb-3">
+                      <h3 className="font-serif text-xl text-[#0B1F3A] font-semibold">
+                        Request Editorial / Reviewer Portal Permission
+                      </h3>
+                      <p className="text-xs text-[#64748B] mt-1">
+                        Submitted directly to the Journal Owner for approval. Administrative
+                        privileges remain exclusive to the Journal Owner.
+                      </p>
+                    </div>
+
+                    {permFormErrors.form && (
+                      <div className="bg-red-50 border border-red-300 p-3 text-xs text-red-900">
+                        {permFormErrors.form}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-semibold text-[#0B1F3A] mb-1">
+                          Full Name *
+                        </label>
+                        <input
+                          type="text"
+                          value={permApplicantName}
+                          onChange={(e) => setPermApplicantName(e.target.value)}
+                          placeholder="Adv. / Dr. / Prof. Full Name"
+                          className="w-full px-3 py-2 border border-[#D9D5C9] text-sm"
+                          required
+                        />
+                        {permFormErrors.applicantName && (
+                          <p className="text-xs text-red-700 mt-1">{permFormErrors.applicantName}</p>
+                        )}
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-[#0B1F3A] mb-1">
+                          Account Email *
+                        </label>
+                        <input
+                          type="email"
+                          value={permApplicantEmail}
+                          onChange={(e) => setPermApplicantEmail(e.target.value)}
+                          className="w-full px-3 py-2 border border-[#D9D5C9] text-sm bg-[#FBFBF9]"
+                          required
+                        />
+                        {permFormErrors.applicantEmail && (
+                          <p className="text-xs text-red-700 mt-1">{permFormErrors.applicantEmail}</p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-semibold text-[#0B1F3A] mb-1">
+                          Institutional Affiliation / Chambers *
+                        </label>
+                        <input
+                          type="text"
+                          value={permAffiliation}
+                          onChange={(e) => setPermAffiliation(e.target.value)}
+                          placeholder="University, Law School, Bar, or Research Institute"
+                          className="w-full px-3 py-2 border border-[#D9D5C9] text-sm"
+                          required
+                        />
+                        {permFormErrors.affiliation && (
+                          <p className="text-xs text-red-700 mt-1">{permFormErrors.affiliation}</p>
+                        )}
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-[#0B1F3A] mb-1">
+                          Academic / Legal Designation *
+                        </label>
+                        <input
+                          type="text"
+                          value={permDesignation}
+                          onChange={(e) => setPermDesignation(e.target.value)}
+                          placeholder="e.g., Assistant Professor, Advocate, LL.M. Scholar"
+                          className="w-full px-3 py-2 border border-[#D9D5C9] text-sm"
+                          required
+                        />
+                        {permFormErrors.designation && (
+                          <p className="text-xs text-red-700 mt-1">{permFormErrors.designation}</p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-semibold text-[#0B1F3A] mb-1">
+                          Requested Portal Role *
+                        </label>
+                        <select
+                          value={permRequestedRole}
+                          onChange={(e) =>
+                            setPermRequestedRole(e.target.value as EditorAccessRequestedRole)
+                          }
+                          className="w-full px-3 py-2 border border-[#D9D5C9] text-sm bg-white"
+                        >
+                          <option value="editor">Editorial Desk (Editor Permission)</option>
+                          <option value="reviewer">Double-Blind Peer Reviewer</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-[#0B1F3A] mb-1">
+                          Legal Research Expertise (comma-separated) *
+                        </label>
+                        <input
+                          type="text"
+                          value={permExpertiseText}
+                          onChange={(e) => setPermExpertiseText(e.target.value)}
+                          placeholder="e.g., Constitutional Law, Cyber Law, Arbitration"
+                          className="w-full px-3 py-2 border border-[#D9D5C9] text-sm"
+                          required
+                        />
+                        {permFormErrors.expertiseText && (
+                          <p className="text-xs text-red-700 mt-1">{permFormErrors.expertiseText}</p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-[#0B1F3A] mb-1">
+                        Credentials &amp; Reason for Requesting Portal Permission *
+                      </label>
+                      <textarea
+                        rows={4}
+                        value={permStatement}
+                        onChange={(e) => setPermStatement(e.target.value)}
+                        placeholder="Briefly describe your legal qualifications, publications, or editorial experience so the Journal Owner can review and grant access..."
+                        className="w-full px-3 py-2 border border-[#D9D5C9] text-sm"
+                        required
+                      />
+                      {permFormErrors.statement && (
+                        <p className="text-xs text-red-700 mt-1">{permFormErrors.statement}</p>
+                      )}
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={permSubmitting}
+                      className="inline-flex items-center gap-2 px-6 py-2.5 bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#132C50] disabled:opacity-60"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      {permSubmitting
+                        ? 'Sending Permission Request...'
+                        : 'Submit Permission Request to Journal Owner'}
+                    </button>
+                  </form>
+                )}
+              </div>
             </div>
           ) : (
             <div className="space-y-6">
@@ -1412,27 +1849,20 @@ export function PortalDashboard({
       )}
 
       {/* =====================================================================
-          TAB 4: JOURNAL ADMINISTRATION
+          TAB 4: JOURNAL ADMINISTRATION (STRICTLY OWNER-ONLY)
          ===================================================================== */}
-      {activeTab === 'admin' && (
+      {activeTab === 'admin' && isAdmin && (
         <div className="space-y-6">
-          {!isAdmin ? (
-            <div className="bg-white border border-[#E6E3DA] p-10 text-center space-y-3">
-              <Shield className="w-8 h-8 text-[#8B6914] mx-auto" />
-              <h2 className="font-serif text-2xl text-[#0B1F3A]">Administrator Access Required</h2>
-              <p className="text-sm text-[#64748B] max-w-md mx-auto">
-                Journal Administration is restricted to verified KJLR Administrators. Sign in with
-                your verified administrator account to manage issues, board members, ISSN settings,
-                user roles, and archival backups.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-6">
+          <div className="space-y-6">
               {/* Admin Sub-Navigation */}
               <div className="flex flex-wrap gap-2 border-b border-[#E6E3DA] pb-4">
                 {(
                   [
                     ['approvals', `Pending Approvals (${totalPendingApprovals})`],
+                    [
+                      'permissions',
+                      `Editor Permissions${pendingPermissionRequests.length > 0 ? ` (${pendingPermissionRequests.length} Pending)` : ` (${editorAccessRequests.length})`}`,
+                    ],
                     ['overview', 'Statistics & Backup'],
                     ['issues', 'Issues'],
                     ['publications', `Published Archive (${publications.length})`],
@@ -1451,7 +1881,8 @@ export function PortalDashboard({
                     className={`px-3.5 py-2 text-xs font-medium border transition-colors ${
                       adminSubTab === key
                         ? 'bg-[#0B1F3A] text-white border-[#0B1F3A]'
-                        : key === 'approvals' && totalPendingApprovals > 0
+                        : (key === 'approvals' && totalPendingApprovals > 0) ||
+                            (key === 'permissions' && pendingPermissionRequests.length > 0)
                           ? 'bg-[#F4F3EE] text-[#0B1F3A] border-[#C5A34E] font-semibold hover:bg-[#ECE9DE]'
                           : 'bg-white text-[#334155] border-[#E6E3DA] hover:bg-[#F4F3EE]'
                     }`}
@@ -1776,6 +2207,241 @@ export function PortalDashboard({
                       </div>
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* 0B. Owner-Only Editor & Reviewer Permission Requests Queue */}
+              {adminSubTab === 'permissions' && (
+                <div className="space-y-8">
+                  <div className="bg-[#F4F3EE] border border-[#C5A34E] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <p className="text-xs uppercase tracking-wider text-[#8B6914] font-semibold flex items-center gap-1.5">
+                        <ShieldCheck className="w-4 h-4" />
+                        Owner-Exclusive Access Control ({BOOTSTRAPPED_ADMIN_EMAIL})
+                      </p>
+                      <h3 className="font-serif text-xl text-[#0B1F3A] font-semibold">
+                        Editor &amp; Reviewer Portal Permission Requests ({pendingPermissionRequests.length} Pending)
+                      </h3>
+                      <p className="text-xs text-[#475569] leading-relaxed max-w-3xl">
+                        Administrator authority is locked exclusively to your Owner account and
+                        cannot be granted to anyone else. Here you can approve, decline, or
+                        instantly revoke <strong>Editorial Desk</strong> and{' '}
+                        <strong>Peer Reviewer</strong> portal permissions.
+                      </p>
+                    </div>
+                  </div>
+
+                  {editorAccessRequests.length === 0 ? (
+                    <div className="bg-white border border-[#E6E3DA] p-8 text-center space-y-2">
+                      <p className="font-serif text-lg text-[#0B1F3A]">
+                        No Editor Permission Requests Yet
+                      </p>
+                      <p className="text-xs text-[#64748B]">
+                        When a registered user applies for Editorial Desk or Peer Reviewer access,
+                        their request will appear here in real time and notify{' '}
+                        <span className="font-mono">{BOOTSTRAPPED_ADMIN_EMAIL}</span>.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {editorAccessRequests.map((req) => (
+                        <div
+                          key={req.id}
+                          className="bg-white border border-[#E6E3DA] p-6 space-y-4"
+                        >
+                          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-[#E6E3DA] pb-3">
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-2 text-xs">
+                                <span className="font-mono font-semibold text-[#8B6914] uppercase">
+                                  {req.requestedRole === 'editor'
+                                    ? 'Editorial Desk (Editor)'
+                                    : 'Peer Reviewer'}
+                                </span>
+                                <span aria-hidden="true">·</span>
+                                <span
+                                  className={`px-2 py-0.5 text-[11px] font-semibold border ${
+                                    req.status === 'Pending'
+                                      ? 'bg-amber-50 text-amber-900 border-amber-300'
+                                      : req.status === 'Approved'
+                                        ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
+                                        : 'bg-red-50 text-red-900 border-red-300'
+                                  }`}
+                                >
+                                  {req.status}
+                                </span>
+                              </div>
+                              <h4 className="font-serif text-xl text-[#0B1F3A] font-semibold">
+                                {req.applicantName}
+                              </h4>
+                              <p className="text-xs text-[#475569]">
+                                <span className="font-mono">{req.applicantEmail}</span> ·{' '}
+                                {req.affiliation} ({req.designation})
+                              </p>
+                              <p className="text-xs text-[#64748B]">
+                                Expertise: {req.expertise.join(', ')}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="bg-[#FBFBF9] border border-[#E6E3DA] p-4 text-xs text-[#334155] whitespace-pre-line leading-relaxed">
+                            <strong className="text-[#0B1F3A] block mb-1">
+                              Applicant Credentials &amp; Statement:
+                            </strong>
+                            {req.statement}
+                          </div>
+
+                          <div className="space-y-3">
+                            <input
+                              type="text"
+                              value={permOwnerNoteDraft[req.id] ?? req.reviewNote}
+                              onChange={(e) =>
+                                setPermOwnerNoteDraft((prev) => ({
+                                  ...prev,
+                                  [req.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="Optional note to applicant (e.g., Welcome to the KJLR Editorial Desk)..."
+                              className="w-full px-3 py-2 border border-[#D9D5C9] text-xs"
+                            />
+                            <div className="flex flex-wrap items-center gap-3">
+                              {req.status !== 'Approved' && (
+                                <button
+                                  type="button"
+                                  disabled={permBusyId === req.id}
+                                  onClick={async () => {
+                                    setPermBusyId(req.id);
+                                    try {
+                                      await reviewEditorAccessRequest(
+                                        req,
+                                        'Approved',
+                                        permOwnerNoteDraft[req.id] ?? req.reviewNote
+                                      );
+                                      flashNotice(
+                                        `Permission granted! ${req.applicantName} now has ${req.requestedRole} portal access.`
+                                      );
+                                    } finally {
+                                      setPermBusyId('');
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#8B6914] text-white text-xs font-semibold hover:bg-[#75570f] disabled:opacity-60"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  {permBusyId === req.id
+                                    ? 'Granting...'
+                                    : `Approve & Grant ${req.requestedRole === 'editor' ? 'Editor' : 'Reviewer'} Access`}
+                                </button>
+                              )}
+                              {req.status === 'Pending' && (
+                                <button
+                                  type="button"
+                                  disabled={permBusyId === req.id}
+                                  onClick={async () => {
+                                    setPermBusyId(req.id);
+                                    try {
+                                      await reviewEditorAccessRequest(
+                                        req,
+                                        'Declined',
+                                        permOwnerNoteDraft[req.id] ?? req.reviewNote
+                                      );
+                                      flashNotice(`Permission request from ${req.applicantName} declined.`);
+                                    } finally {
+                                      setPermBusyId('');
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-4 py-2 border border-red-300 text-red-800 text-xs font-medium hover:bg-red-50 disabled:opacity-60"
+                                >
+                                  <XCircle className="w-3.5 h-3.5" />
+                                  Decline
+                                </button>
+                              )}
+                              {req.status === 'Approved' && (
+                                <button
+                                  type="button"
+                                  disabled={permBusyId === req.id}
+                                  onClick={async () => {
+                                    setPermBusyId(req.id);
+                                    try {
+                                      await reviewEditorAccessRequest(
+                                        req,
+                                        'Revoked',
+                                        permOwnerNoteDraft[req.id] ?? req.reviewNote
+                                      );
+                                      flashNotice(`Editorial portal access revoked for ${req.applicantName}.`);
+                                    } finally {
+                                      setPermBusyId('');
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-4 py-2 border border-red-300 text-red-800 text-xs font-semibold hover:bg-red-50 disabled:opacity-60"
+                                >
+                                  <XCircle className="w-3.5 h-3.5" />
+                                  Revoke Portal Access
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Active Approved Editors & Reviewers Directory */}
+                  <div className="bg-white border border-[#E6E3DA] p-6 space-y-4">
+                    <h4 className="font-serif text-lg text-[#0B1F3A] font-semibold">
+                      Currently Authorized Editors &amp; Reviewers (
+                      {staffList.filter((s) => s.active).length})
+                    </h4>
+                    {staffList.filter((s) => s.active).length === 0 ? (
+                      <p className="text-xs text-[#64748B]">
+                        No external Editors or Peer Reviewers currently hold active portal
+                        permission.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-[#E6E3DA]">
+                        {staffList
+                          .filter((s) => s.active)
+                          .map((member) => {
+                            const matchedUser = usersList.find((u) => u.uid === member.uid);
+                            return (
+                              <div
+                                key={member.uid}
+                                className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                              >
+                                <div>
+                                  <p className="text-sm font-semibold text-[#0B1F3A]">
+                                    {member.displayName}
+                                  </p>
+                                  <p className="text-xs text-[#64748B]">
+                                    <span className="uppercase font-mono text-[#8B6914]">
+                                      {member.role}
+                                    </span>
+                                    {matchedUser ? ` · ${matchedUser.email}` : ''}
+                                    {member.expertise.length > 0
+                                      ? ` · ${member.expertise.join(', ')}`
+                                      : ''}
+                                  </p>
+                                </div>
+                                {matchedUser && (
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      await assignStaffRole(
+                                        matchedUser,
+                                        'author',
+                                        matchedUser.researchInterests || []
+                                      );
+                                      flashNotice(`Revoked ${member.role} access for ${member.displayName}.`);
+                                    }}
+                                    className="px-3 py-1.5 border border-red-300 text-red-800 text-xs font-medium hover:bg-red-50 shrink-0"
+                                  >
+                                    Revoke Access
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -2384,14 +3050,19 @@ export function PortalDashboard({
                 </div>
               )}
 
-              {/* 5. Users, Authors, Reviewers & Editors RBAC Management */}
+              {/* 5. Users, Authors, Reviewers & Editors RBAC Management (Owner-Exclusive Admin Lock) */}
               {adminSubTab === 'users' && (
                 <div className="bg-white border border-[#E6E3DA] p-6 space-y-4">
-                  <div className="flex items-center gap-2">
-                    <UserCheck className="w-5 h-5 text-[#8B6914]" />
-                    <h3 className="font-serif text-xl text-[#0B1F3A] font-semibold">
-                      Author, Reviewer &amp; Editor Role Management
-                    </h3>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <UserCheck className="w-5 h-5 text-[#8B6914]" />
+                      <h3 className="font-serif text-xl text-[#0B1F3A] font-semibold">
+                        Author, Reviewer &amp; Editor Role Management
+                      </h3>
+                    </div>
+                    <span className="text-[11px] font-mono text-[#8B6914] bg-[#F4F3EE] border border-[#C5A34E] px-2.5 py-1">
+                      Admin Role Locked to Owner Only ({BOOTSTRAPPED_ADMIN_EMAIL})
+                    </span>
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
@@ -2401,37 +3072,51 @@ export function PortalDashboard({
                           <th className="py-2.5 pr-4">Email</th>
                           <th className="py-2.5 pr-4">Affiliation</th>
                           <th className="py-2.5 pr-4">Current Role</th>
-                          <th className="py-2.5">Assign Role</th>
+                          <th className="py-2.5">Portal Permission</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#E6E3DA]">
-                        {usersList.map((u) => (
-                          <tr key={u.uid}>
-                            <td className="py-3 pr-4 font-medium text-[#0B1F3A]">{u.displayName}</td>
-                            <td className="py-3 pr-4 font-mono">{u.email}</td>
-                            <td className="py-3 pr-4">{u.affiliation || '—'}</td>
-                            <td className="py-3 pr-4 uppercase font-mono text-[#8B6914]">{u.role}</td>
-                            <td className="py-3">
-                              <select
-                                value={u.role}
-                                onChange={async (e) => {
-                                  await assignStaffRole(
-                                    u,
-                                    e.target.value as UserRole,
-                                    u.researchInterests || []
-                                  );
-                                  flashNotice(`Role updated for ${u.displayName}.`);
-                                }}
-                                className="px-2.5 py-1.5 border border-[#D9D5C9] bg-white text-xs"
-                              >
-                                <option value="author">Author</option>
-                                <option value="reviewer">Peer Reviewer</option>
-                                <option value="editor">Editor</option>
-                                <option value="admin">Administrator</option>
-                              </select>
-                            </td>
-                          </tr>
-                        ))}
+                        {usersList.map((u) => {
+                          const isOwnerRow =
+                            u.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+                          const assignableRole: 'author' | 'reviewer' | 'editor' =
+                            u.role === 'editor' || u.role === 'reviewer' ? u.role : 'author';
+                          return (
+                            <tr key={u.uid}>
+                              <td className="py-3 pr-4 font-medium text-[#0B1F3A]">{u.displayName}</td>
+                              <td className="py-3 pr-4 font-mono">{u.email}</td>
+                              <td className="py-3 pr-4">{u.affiliation || '—'}</td>
+                              <td className="py-3 pr-4 uppercase font-mono text-[#8B6914]">
+                                {isOwnerRow ? 'OWNER (ADMIN)' : u.role}
+                              </td>
+                              <td className="py-3">
+                                {isOwnerRow ? (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0B1F3A] text-white text-[11px] font-medium">
+                                    <ShieldCheck className="w-3.5 h-3.5 text-[#C5A34E]" />
+                                    Owner · Exclusive Admin
+                                  </span>
+                                ) : (
+                                  <select
+                                    value={assignableRole}
+                                    onChange={async (e) => {
+                                      await assignStaffRole(
+                                        u,
+                                        e.target.value as 'author' | 'reviewer' | 'editor',
+                                        u.researchInterests || []
+                                      );
+                                      flashNotice(`Portal permission updated for ${u.displayName}.`);
+                                    }}
+                                    className="px-2.5 py-1.5 border border-[#D9D5C9] bg-white text-xs"
+                                  >
+                                    <option value="author">Author (Standard)</option>
+                                    <option value="reviewer">Peer Reviewer (Permitted)</option>
+                                    <option value="editor">Editor (Permitted)</option>
+                                  </select>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -2602,9 +3287,15 @@ export function PortalDashboard({
               {/* 7. Inquiries & Editorial Applications */}
               {adminSubTab === 'inquiries' && (
                 <div className="bg-white border border-[#E6E3DA] p-6 space-y-4">
-                  <h3 className="font-serif text-xl text-[#0B1F3A] font-semibold">
-                    Contact Inquiries &amp; Editorial/Reviewer Applications
-                  </h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-serif text-xl text-[#0B1F3A] font-semibold">
+                      Contact Inquiries &amp; Editorial/Reviewer Applications
+                    </h3>
+                    <span className="text-xs text-[#64748B]">
+                      Forwarded directly to{' '}
+                      <strong className="font-mono text-[#0B1F3A]">kunal2005singhh@gmail.com</strong>
+                    </span>
+                  </div>
                   {inquiries.length === 0 ? (
                     <p className="text-xs text-[#64748B]">No inquiries received yet.</p>
                   ) : (
@@ -2618,26 +3309,37 @@ export function PortalDashboard({
                                 ({inq.inquiryType})
                               </span>
                             </p>
-                            <select
-                              value={inq.status}
-                              onChange={async (e) => {
-                                await updateInquiryStatus(
-                                  inq.id,
-                                  e.target.value as 'New' | 'Reviewed' | 'Responded'
-                                );
-                                flashNotice('Inquiry status updated.');
-                              }}
-                              className="px-2.5 py-1 border border-[#D9D5C9] text-xs bg-white"
-                            >
-                              <option value="New">New</option>
-                              <option value="Reviewed">Reviewed</option>
-                              <option value="Responded">Responded</option>
-                            </select>
+                            <div className="flex items-center gap-2">
+                              <a
+                                href={`mailto:${encodeURIComponent(inq.email)}?subject=${encodeURIComponent(`Re: ${inq.subject}`)}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 border border-[#0B1F3A] text-[#0B1F3A] text-xs font-medium hover:bg-[#F4F3EE]"
+                              >
+                                <Mail className="w-3 h-3" aria-hidden="true" />
+                                Reply via Email
+                              </a>
+                              <select
+                                value={inq.status}
+                                onChange={async (e) => {
+                                  await updateInquiryStatus(
+                                    inq.id,
+                                    e.target.value as 'New' | 'Reviewed' | 'Responded'
+                                  );
+                                  flashNotice('Inquiry status updated.');
+                                }}
+                                className="px-2.5 py-1 border border-[#D9D5C9] text-xs bg-white"
+                              >
+                                <option value="New">New</option>
+                                <option value="Reviewed">Reviewed</option>
+                                <option value="Responded">Responded</option>
+                              </select>
+                            </div>
                           </div>
                           <p className="text-xs text-[#64748B]">
                             From: {inq.name} ({inq.email})
                           </p>
-                          <p className="text-xs text-[#334155] leading-relaxed">{inq.message}</p>
+                          <p className="text-xs text-[#334155] leading-relaxed whitespace-pre-line">
+                            {inq.message}
+                          </p>
                         </div>
                       ))}
                     </div>
@@ -2668,29 +3370,15 @@ export function PortalDashboard({
                 </div>
               )}
             </div>
-          )}
         </div>
       )}
 
       {/* =====================================================================
-          TAB 5: SEPARATE VISIBILITY ORDERS ADMIN DASHBOARD
+          TAB 5: SEPARATE VISIBILITY ORDERS ADMIN DASHBOARD (STRICTLY OWNER-ONLY)
          ===================================================================== */}
-      {activeTab === 'visibility-admin' && (
+      {activeTab === 'visibility-admin' && isAdmin && (
         <div className="space-y-6">
-          {!isAdmin ? (
-            <div className="bg-white border border-[#E6E3DA] p-10 text-center space-y-3">
-              <Shield className="w-8 h-8 text-[#8B6914] mx-auto" />
-              <h2 className="font-serif text-2xl text-[#0B1F3A]">
-                Visibility Service Administrator Access Required
-              </h2>
-              <p className="text-sm text-[#64748B] max-w-md mx-auto">
-                Managing Research Visibility Assistance (₹399) service orders, uploaded PDF papers,
-                payment verification, and platform completion status is restricted to verified KJLR
-                Administrators.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-6">
+          <div className="space-y-6">
               <div className="bg-[#F4F3EE] border border-[#E6E3DA] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1">
                   <p className="text-xs uppercase tracking-widest text-[#8B6914] font-semibold">
@@ -3009,7 +3697,6 @@ export function PortalDashboard({
                 </div>
               )}
             </div>
-          )}
         </div>
       )}
       <AuthorAuthModal

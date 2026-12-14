@@ -76,7 +76,7 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
     }
   }, [user, userProfile]);
 
-  const isAuthenticatedAndVerified = Boolean(user && user.emailVerified);
+  const isAuthenticatedAuthor = Boolean(user);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -112,12 +112,10 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
     e.preventDefault();
     setSubmitError('');
 
-    if (!isAuthenticatedAndVerified) {
+    if (!isAuthenticatedAuthor) {
       setAuthModalOpen(true);
       setSubmitError(
-        !user
-          ? 'Please sign in with Google or register a free KJLR Author Account to upload your manuscript. Your entered manuscript details are preserved.'
-          : 'Please verify your email address (or sign in with Google) before submitting your manuscript.'
+        'Please sign in with Google or register a free KJLR Author Account to upload your manuscript. Your entered manuscript details are preserved.'
       );
       return;
     }
@@ -503,7 +501,7 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
         {/* Left Guidance & Writing Instructions Rail */}
         <aside className="lg:col-span-4 space-y-6 lg:sticky lg:top-28">
-          {!isAuthenticatedAndVerified ? (
+          {!isAuthenticatedAuthor ? (
             <div className="bg-[#0B1F3A] text-white p-6 space-y-3">
               <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-[#C5A34E] font-semibold">
                 <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -526,7 +524,7 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
             <div className="bg-[#F4F3EE] border border-[#C5A34E] p-5 space-y-2">
               <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-[#8B6914] font-semibold">
                 <UserCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-                Verified Author Session
+                {user?.emailVerified ? 'Verified Author Session' : 'Signed-In Author Session'}
               </div>
               <p className="text-xs text-[#0B1F3A] font-medium break-all">{user?.email}</p>
               <p className="text-[11px] text-[#475569] leading-relaxed">
@@ -621,9 +619,8 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
         ) : (
         <div className="lg:col-span-8 space-y-6">
           {/* Inline Google Login / Register Gate when not signed in */}
-          {!isAuthenticatedAndVerified && (
+          {!isAuthenticatedAuthor && (
             <AuthorAuthPanel
-              compact
               initialName={authorName}
               initialEmail={authorEmail}
               initialBio={authorBio}
@@ -968,7 +965,7 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
 
             <div className="pt-3 flex flex-wrap items-center justify-between gap-4 border-t border-[#E6E3DA]">
               <p className="text-xs text-[#64748B]">
-                {isAuthenticatedAndVerified ? (
+                {isAuthenticatedAuthor ? (
                   <>
                     Upon submission, a unique tracking ID (<span className="font-mono">KJLR-YYYY-XXXXXX</span>)
                     and acknowledgement notice will be generated immediately.
@@ -987,7 +984,7 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
               >
                 {submitting
                   ? 'Submitting Manuscript...'
-                  : isAuthenticatedAndVerified
+                  : isAuthenticatedAuthor
                     ? 'Submit Paper Free (₹0)'
                     : 'Sign In / Register to Submit Paper'}
               </button>

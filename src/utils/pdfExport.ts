@@ -1084,7 +1084,7 @@ export function buildPublicationPdf(paper: Publication, issnDisplay: string): js
   doc.setFontSize(8);
   doc.setTextColor(100, 112, 128);
   const colophonLines = doc.splitTextToSize(
-    'Published by Koko Legal Publications · Koko Journal of Legal Research (KJLR) · Editorial Desk: Kunal2005singhh@gmail.com',
+    'Published by Koko Legal Publications · Koko Journal of Legal Research (KJLR) · Editorial Desk: kunal2005singhh@gmail.com',
     CONTENT_W - 40
   ) as string[];
   ensureSpace(colophonLines.length * 11 + 10);

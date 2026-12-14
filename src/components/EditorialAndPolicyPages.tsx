@@ -3,6 +3,7 @@ import { CheckCircle2, Mail, MapPin } from 'lucide-react';
 import { useJournal } from '../firebase/journalStore';
 import { POLICY_PAGES } from '../data/journalContent';
 import { isValidEmail, type ContactInquiry } from '../utils/journalLogic';
+import { buildInquiryMailtoHref, OFFICIAL_INQUIRY_EMAIL } from '../utils/inquiryMailer';
 import type { RoutePage } from './Layout';
 
 const POLICY_NAV_LINKS: Array<{ page: RoutePage; label: string }> = [
@@ -277,6 +278,13 @@ export function ContactPage() {
   const [honeypot, setHoneypot] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [status, setStatus] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
+  const [receipt, setReceipt] = useState<{
+    inquiryId: string;
+    recipientEmail: string;
+    emailDelivered: boolean;
+    activationRequired: boolean;
+    mailtoHref: string;
+  } | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -293,7 +301,15 @@ export function ContactPage() {
 
     setStatus('submitting');
     try {
-      await submitContactInquiry({ name, email, inquiryType, subject, message });
+      const submissionPayload = { name, email, inquiryType, subject, message };
+      const res = await submitContactInquiry(submissionPayload);
+      setReceipt({
+        inquiryId: res.inquiryId,
+        recipientEmail: res.recipientEmail,
+        emailDelivered: res.emailDelivered,
+        activationRequired: res.activationRequired,
+        mailtoHref: buildInquiryMailtoHref(submissionPayload, res.recipientEmail),
+      });
       setStatus('success');
       setName('');
       setEmail('');
@@ -327,8 +343,18 @@ export function ContactPage() {
             <div className="flex items-start gap-3">
               <Mail className="w-4 h-4 text-[#8B6914] mt-0.5 shrink-0" />
               <div>
-                <p className="font-medium text-[#0B1F3A]">Editorial Correspondence</p>
-                <p className="text-[#475569]">{settings.contactEmail}</p>
+                <p className="font-medium text-[#0B1F3A]">Direct Editorial Inbox</p>
+                <a
+                  href={`mailto:${OFFICIAL_INQUIRY_EMAIL}`}
+                  className="text-[#0B1F3A] underline underline-offset-4 hover:text-[#8B6914] font-mono text-xs break-all"
+                >
+                  {OFFICIAL_INQUIRY_EMAIL}
+                </a>
+                <p className="text-xs text-[#64748B] mt-1">
+                  Every inquiry submitted through this form is forwarded directly to{' '}
+                  <strong className="text-[#0B1F3A]">{OFFICIAL_INQUIRY_EMAIL}</strong> and logged in
+                  the Editorial Administration desk.
+                </p>
               </div>
             </div>
             <div className="flex items-start gap-3">
@@ -349,19 +375,43 @@ export function ContactPage() {
             <div className="py-8 text-center space-y-4">
               <CheckCircle2 className="w-10 h-10 text-[#8B6914] mx-auto" />
               <h2 className="font-serif text-2xl text-[#0B1F3A] font-semibold">
-                Inquiry Received by the Editorial Office
+                Inquiry Sent to the Editorial Office
               </h2>
-              <p className="text-sm text-[#475569] max-w-md mx-auto">
-                Thank you for contacting Koko Journal of Legal Research. Your message has been
-                logged for review by the Editorial Desk.
+              <p className="text-sm text-[#475569] max-w-md mx-auto leading-relaxed">
+                Thank you for contacting Koko Journal of Legal Research. Your inquiry has been{' '}
+                {receipt?.emailDelivered
+                  ? 'delivered directly by email to '
+                  : 'recorded and forwarded to '}
+                <strong className="text-[#0B1F3A] font-mono">
+                  {receipt?.recipientEmail || OFFICIAL_INQUIRY_EMAIL}
+                </strong>
+                .
               </p>
-              <button
-                type="button"
-                onClick={() => setStatus('idle')}
-                className="px-5 py-2.5 bg-[#0B1F3A] text-white text-sm font-medium hover:bg-[#132C50]"
-              >
-                Send Another Inquiry
-              </button>
+              {receipt?.inquiryId && (
+                <p className="text-xs text-[#64748B] font-mono">
+                  Reference ID: {receipt.inquiryId}
+                </p>
+              )}
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatus('idle');
+                    setReceipt(null);
+                  }}
+                  className="px-5 py-2.5 bg-[#0B1F3A] text-white text-sm font-medium hover:bg-[#132C50]"
+                >
+                  Send Another Inquiry
+                </button>
+                {receipt?.mailtoHref && (
+                  <a
+                    href={receipt.mailtoHref}
+                    className="px-4 py-2.5 border border-[#D9D5C9] text-[#0B1F3A] text-xs font-medium hover:bg-[#F4F3EE]"
+                  >
+                    Also Open in Email App
+                  </a>
+                )}
+              </div>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-5" noValidate>

@@ -1285,24 +1285,33 @@ export function validateEmailSignInInput(input: EmailSignInFormInput): Validatio
   };
 }
 
-export function mapFirebaseAuthError(error: unknown): string {
+export function mapFirebaseAuthError(error: unknown, currentHost?: string): string {
   const code =
     typeof error === 'object' && error !== null && 'code' in error
       ? String((error as { code?: unknown }).code || '')
       : '';
   const msg = error instanceof Error ? error.message : String(error || '');
+  const resolvedHost =
+    currentHost ||
+    (typeof window !== 'undefined' && window.location?.hostname ? window.location.hostname : '');
 
   if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-    return 'Google sign-in popup was closed before completion. Please try again.';
+    return 'Google sign-in popup was closed before completion. Please try again or use Email & Password below.';
   }
   if (code === 'auth/popup-blocked') {
-    return 'Your browser blocked the Google sign-in popup. Please allow popups for this site and click Continue with Google again.';
+    return 'Your browser blocked the Google sign-in popup. Please allow popups for this site and retry, or register/sign in with Email & Password below.';
   }
   if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
-    return 'Email/Password sign-in is not yet enabled in Firebase Authentication. Please click "Continue with Google" for instant login and registration, or ask the site administrator to enable Email/Password in Firebase Console.';
+    return 'This sign-in method is not yet enabled in Firebase Authentication. The site administrator must enable Email/Password and Google providers in Firebase Console -> Authentication -> Sign-in method.';
   }
   if (code === 'auth/email-already-in-use') {
-    return 'An account with this email already exists. Switch to Email Sign In or use Continue with Google.';
+    return 'An account with this email already exists. Switch to "Sign In with Email" or click "Continue with Google".';
+  }
+  if (code === 'auth/account-exists-with-different-credential') {
+    return 'An account already exists with this email using a different sign-in method. Please sign in with your original method (Google or Email/Password).';
+  }
+  if (code === 'auth/invalid-email') {
+    return 'Please enter a valid email address.';
   }
   if (code === 'auth/weak-password') {
     return 'Please choose a stronger password (at least 6 characters).';
@@ -1312,15 +1321,22 @@ export function mapFirebaseAuthError(error: unknown): string {
     code === 'auth/wrong-password' ||
     code === 'auth/user-not-found'
   ) {
-    return 'Invalid email or password. Please check your credentials or sign in with Google.';
+    return 'Invalid email or password. Please check your credentials, use "Forgot Password?", or sign in with Google.';
+  }
+  if (code === 'auth/user-disabled') {
+    return 'This account has been disabled. Please contact the KJLR Editorial Office for assistance.';
   }
   if (code === 'auth/too-many-requests') {
-    return 'Too many attempts. Please wait a moment and try again.';
+    return 'Too many attempts. Please wait a few moments and try again.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Network error while connecting to Firebase Authentication. Please check your internet connection and try again.';
   }
   if (code === 'auth/unauthorized-domain') {
-    return 'This preview domain is not yet authorized for Firebase Auth popups. Please check Firebase Console Authorized Domains.';
+    const domainHint = resolvedHost ? ` ("${resolvedHost}")` : '';
+    return `This website domain${domainHint} is not yet authorized in Firebase Authentication. Add it under Firebase Console -> Authentication -> Settings -> Authorized domains.`;
   }
-  return msg || 'Authentication failed. Please try signing in with Google.';
+  return msg || 'Authentication failed. Please try again with Google or Email & Password.';
 }
 
 // ============================================================================
@@ -1451,6 +1467,86 @@ export function sanitizePublicationInput(
     doi: (pub.doi || '').trim().slice(0, 160),
     bodyText: safeBody,
     manuscriptId: (pub.manuscriptId || '').trim().slice(0, 128),
+  };
+}
+
+// ============================================================================
+// Permission-Based Editorial & Reviewer Portal Access Requests
+// ============================================================================
+
+export const EDITOR_ACCESS_REQUEST_STATUSES = [
+  'Pending',
+  'Approved',
+  'Declined',
+  'Revoked',
+] as const;
+
+export type EditorAccessRequestStatus = (typeof EDITOR_ACCESS_REQUEST_STATUSES)[number];
+export type EditorAccessRequestedRole = 'editor' | 'reviewer';
+
+export interface EditorAccessRequest {
+  id: string;
+  uid: string;
+  applicantName: string;
+  applicantEmail: string;
+  affiliation: string;
+  designation: string;
+  requestedRole: EditorAccessRequestedRole;
+  expertise: string[];
+  statement: string;
+  status: EditorAccessRequestStatus;
+  reviewedByEmail: string;
+  reviewNote: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface EditorAccessRequestInput {
+  applicantName: string;
+  applicantEmail: string;
+  affiliation: string;
+  designation: string;
+  requestedRole: EditorAccessRequestedRole;
+  expertiseText: string;
+  statement: string;
+}
+
+export function validateEditorAccessRequest(input: EditorAccessRequestInput): ValidationResult {
+  const errors: Record<string, string> = {};
+
+  if (input.applicantName.trim().length < 2 || input.applicantName.trim().length > 160) {
+    errors.applicantName = 'Enter your full name (2–160 characters).';
+  }
+
+  if (!isValidEmail(input.applicantEmail)) {
+    errors.applicantEmail = 'Enter a valid email address.';
+  }
+
+  if (input.affiliation.trim().length < 2 || input.affiliation.trim().length > 240) {
+    errors.affiliation = 'Enter your institution, university, chamber, or organization.';
+  }
+
+  if (input.designation.trim().length < 2 || input.designation.trim().length > 160) {
+    errors.designation = 'Enter your academic or legal designation.';
+  }
+
+  if (input.requestedRole !== 'editor' && input.requestedRole !== 'reviewer') {
+    errors.requestedRole = 'Select either Editorial Desk (Editor) or Peer Reviewer access.';
+  }
+
+  const expertise = parseKeywords(input.expertiseText);
+  if (expertise.length === 0) {
+    errors.expertiseText = 'List at least one area of legal expertise (comma-separated, up to 10).';
+  }
+
+  if (input.statement.trim().length < 15 || input.statement.trim().length > 2000) {
+    errors.statement =
+      'Provide a brief statement of credentials and editorial purpose (15–2,000 characters).';
+  }
+
+  return {
+    valid: Object.keys(errors).length === 0,
+    errors,
   };
 }
 
