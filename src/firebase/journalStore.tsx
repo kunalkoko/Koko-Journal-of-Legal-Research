@@ -29,6 +29,7 @@ import {
   signInWithEmail,
   signInWithGoogle,
   signOutUser,
+  testConnection,
 } from './firebase';
 import {
   DEFAULT_JOURNAL_SETTINGS,
@@ -209,7 +210,8 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [staffRecord, setStaffRecord] = useState<StaffMember | null>(null);
 
-  const [loadingPublic, setLoadingPublic] = useState(true);
+  const [firestoreOnline, setFirestoreOnline] = useState(false);
+  const [loadingPublic, setLoadingPublic] = useState(false);
   const [loadingWorkspace, setLoadingWorkspace] = useState(false);
 
   const [settings, setSettings] = useState<JournalSettings>(DEFAULT_JOURNAL_SETTINGS);
@@ -246,7 +248,22 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
         ? 'reviewer'
         : 'author';
 
+  useEffect(() => {
+    let mounted = true;
+    testConnection().then((online) => {
+      if (mounted) setFirestoreOnline(online);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   const refreshPublicData = useCallback(async () => {
+    const online = await testConnection();
+    if (!online) {
+      setLoadingPublic(false);
+      return;
+    }
     setLoadingPublic(true);
     try {
       const [settingsSnap, boardSnap, issuesSnap, pubsSnap, blogsSnap] = await Promise.all([
@@ -295,12 +312,15 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (!firestoreOnline) return;
     refreshPublicData();
-  }, [refreshPublicData]);
+  }, [firestoreOnline, refreshPublicData]);
 
   // Real-time live sync for public Publications & Published Daily News/Blogs
   // so Admin approvals show immediately live across the website without reloading.
   useEffect(() => {
+    if (!firestoreOnline) return;
+
     const unsubPubs = onSnapshot(
       query(collection(db, 'publications'), limit(100)),
       (snap) => {
@@ -309,7 +329,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
         );
       },
       (err) => {
-        console.error('Live publications listener error:', err);
+        console.warn('Live publications listener unavailable:', err);
       }
     );
 
@@ -327,7 +347,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
         });
       },
       (err) => {
-        console.error('Live blogPosts listener error:', err);
+        console.warn('Live blogPosts listener unavailable:', err);
       }
     );
 
@@ -335,11 +355,11 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
       unsubPubs();
       unsubPublishedBlogs();
     };
-  }, []);
+  }, [firestoreOnline]);
 
-  // Auth listener
+  // Auth listener (immediate local profile initialization so Firebase Auth never blocks on Firestore)
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
+    const unsub = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
       if (!firebaseUser) {
         setUserProfile(null);
@@ -349,22 +369,65 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      const adminMatch = Boolean(
+        firebaseUser.emailVerified &&
+          firebaseUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
+      );
+      if (firebaseUser.email) {
+        let pendingBio = '';
+        let pendingName = '';
+        try {
+          pendingBio = sessionStorage.getItem('kjlr_pending_registration_bio') || '';
+          pendingName = sessionStorage.getItem('kjlr_pending_registration_name') || '';
+        } catch {
+          // Ignore restricted storage
+        }
+        const baselineProfile: UserProfile = {
+          uid: firebaseUser.uid,
+          displayName: (
+            firebaseUser.displayName ||
+            pendingName ||
+            firebaseUser.email.split('@')[0]
+          )
+            .trim()
+            .slice(0, 160),
+          email: firebaseUser.email,
+          affiliation: '',
+          designation: '',
+          bio: pendingBio.trim().slice(0, 2000),
+          orcidOrProfileUrl: '',
+          researchInterests: [],
+          role: adminMatch ? 'admin' : 'author',
+        };
+        setUserProfile((prev) => (prev && prev.uid === firebaseUser.uid ? prev : baselineProfile));
+      }
+      setAuthReady(true);
+    });
+    return unsub;
+  }, []);
+
+  // Sync user profile and Owner-granted staff role with Firestore once online
+  useEffect(() => {
+    if (!user || !firestoreOnline) return;
+    let cancelled = false;
+
+    (async () => {
       try {
-        // Check Owner-granted staff status & user profile (Admin is exclusively Owner email)
         const [staffSnap, profileSnap] = await Promise.all([
-          getDoc(doc(db, 'staff', firebaseUser.uid)).catch(() => null),
-          getDoc(doc(db, 'users', firebaseUser.uid)).catch(() => null),
+          getDoc(doc(db, 'staff', user.uid)).catch(() => null),
+          getDoc(doc(db, 'users', user.uid)).catch(() => null),
         ]);
+        if (cancelled) return;
 
         const adminMatch = Boolean(
-          firebaseUser.emailVerified &&
-            firebaseUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
+          user.emailVerified &&
+            user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
         );
         setStaffRecord(staffSnap?.exists() ? (staffSnap.data() as StaffMember) : null);
 
         if (profileSnap && profileSnap.exists()) {
           setUserProfile(profileSnap.data() as UserProfile);
-        } else if (firebaseUser.email) {
+        } else if (user.email) {
           let pendingBio = '';
           let pendingName = '';
           try {
@@ -375,42 +438,46 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
           } catch {
             // Ignore restricted storage
           }
-          const initialRole: UserRole = adminMatch ? 'admin' : 'author';
           const newProfile: UserProfile = {
-            uid: firebaseUser.uid,
+            uid: user.uid,
             displayName: (
-              firebaseUser.displayName ||
+              user.displayName ||
               pendingName ||
-              firebaseUser.email.split('@')[0]
+              user.email.split('@')[0]
             )
               .trim()
               .slice(0, 160),
-            email: firebaseUser.email,
+            email: user.email,
             affiliation: '',
             designation: '',
             bio: pendingBio.trim().slice(0, 2000),
             orcidOrProfileUrl: '',
             researchInterests: [],
-            role: initialRole,
+            role: adminMatch ? 'admin' : 'author',
           };
-          await setDoc(doc(db, 'users', firebaseUser.uid), {
+          await setDoc(doc(db, 'users', user.uid), {
             ...newProfile,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
+          }).catch((err) => {
+            console.warn('Firestore user profile sync deferred:', err);
           });
-          setUserProfile(newProfile);
+          if (!cancelled) {
+            setUserProfile(newProfile);
+          }
         }
       } catch (err) {
-        console.error('Error initializing user profile:', err);
-      } finally {
-        setAuthReady(true);
+        console.warn('Firestore user profile sync unavailable:', err);
       }
-    });
-    return unsub;
-  }, []);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, firestoreOnline]);
 
   const refreshWorkspaceData = useCallback(async () => {
-    if (!authReady || !user) return;
+    if (!authReady || !user || !firestoreOnline) return;
     setLoadingWorkspace(true);
     try {
       const uid = user.uid;
@@ -569,7 +636,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setLoadingWorkspace(false);
     }
-  }, [authReady, user, isAdmin, isEditor, isReviewer]);
+  }, [authReady, user, firestoreOnline, isAdmin, isEditor, isReviewer]);
 
   useEffect(() => {
     refreshWorkspaceData();
@@ -578,7 +645,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
   // Real-time live sync for Manuscripts, Staff permissions, and Editor Access Requests
   const activeUid = authReady && user ? user.uid : '';
   useEffect(() => {
-    if (!activeUid) return;
+    if (!activeUid || !firestoreOnline) return;
 
     const unsubscribers: Array<() => void> = [];
 
@@ -589,7 +656,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
         (snap) => {
           setStaffRecord(snap.exists() ? (snap.data() as StaffMember) : null);
         },
-        (err) => console.error('Live staff permission listener error:', err)
+        (err) => console.warn('Live staff permission listener unavailable:', err)
       )
     );
 
@@ -604,7 +671,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
               )
             );
           },
-          (err) => console.error('Live admin editorAccessRequests listener error:', err)
+          (err) => console.warn('Live admin editorAccessRequests listener unavailable:', err)
         )
       );
     } else {
@@ -618,7 +685,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
               )
             );
           },
-          (err) => console.error('Live applicant editorAccessRequests listener error:', err)
+          (err) => console.warn('Live applicant editorAccessRequests listener unavailable:', err)
         )
       );
     }
@@ -632,7 +699,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
               sortNewestFirst(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Manuscript, 'id'>) })))
             );
           },
-          (err) => console.error('Live manuscripts listener error:', err)
+          (err) => console.warn('Live manuscripts listener unavailable:', err)
         )
       );
       unsubscribers.push(
@@ -643,7 +710,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
               sortNewestFirst(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<BlogPost, 'id'>) })))
             );
           },
-          (err) => console.error('Live admin blogPosts listener error:', err)
+          (err) => console.warn('Live admin blogPosts listener unavailable:', err)
         )
       );
     } else if (!isReviewer) {
@@ -655,7 +722,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
               sortNewestFirst(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Manuscript, 'id'>) })))
             );
           },
-          (err) => console.error('Live author manuscripts listener error:', err)
+          (err) => console.warn('Live author manuscripts listener unavailable:', err)
         )
       );
     }
@@ -663,7 +730,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
     return () => {
       unsubscribers.forEach((unsub) => unsub());
     };
-  }, [activeUid, isAdmin, isEditor, isReviewer]);
+  }, [activeUid, firestoreOnline, isAdmin, isEditor, isReviewer]);
 
   const signIn = useCallback(async () => {
     await signInWithGoogle();

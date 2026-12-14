@@ -12,11 +12,34 @@ import {
   signOut,
   updateProfile,
 } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+import {
+  doc,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+  setLogLevel,
+} from 'firebase/firestore';
 
-const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+// Web app's Firebase configuration (kunal-koko)
+const firebaseConfig = {
+  apiKey: 'AIzaSyBEknjRuklaUfye28lvTi0K24dXg30ZKBY',
+  authDomain: 'kunal-koko.firebaseapp.com',
+  projectId: 'kunal-koko',
+  storageBucket: 'kunal-koko.firebasestorage.app',
+  messagingSenderId: '95799676835',
+  appId: '1:95799676835:web:ec78b1ba45b10189455416',
+};
+
+// Initialize Firebase
+export const app = initializeApp(firebaseConfig);
+function createFirestoreDb() {
+  try {
+    return initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+  } catch {
+    return getFirestore(app);
+  }
+}
+export const db = createFirestoreDb();
 export const auth = getAuth(app);
 setPersistence(auth, browserLocalPersistence).catch(() => {
   // Fallback safely if browser storage persistence is restricted
@@ -121,17 +144,43 @@ export async function signOutUser() {
   return signOut(auth);
 }
 
-let connectionTested = false;
-export async function testConnection(): Promise<void> {
-  if (connectionTested) return;
-  connectionTested = true;
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
-  }
-}
+let connectionTestPromise: Promise<boolean> | null = null;
+export function testConnection(): Promise<boolean> {
+  if (connectionTestPromise) return connectionTestPromise;
+  connectionTestPromise = (async () => {
+    setLogLevel('silent');
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    const probe = getDocFromServer(doc(db, 'test', 'connection'))
+      .then(() => ({ online: true as const }))
+      .catch((error: unknown) => {
+        const code =
+          typeof error === 'object' && error !== null && 'code' in error
+            ? String((error as { code?: unknown }).code || '')
+            : '';
+        const msg = error instanceof Error ? error.message : String(error || '');
+        // A permission-denied response proves Cloud Firestore is enabled and rules are active.
+        if (code === 'permission-denied' || msg.includes('Missing or insufficient permissions')) {
+          return { online: true as const };
+        }
+        return { online: false as const };
+      });
 
-testConnection();
+    const timeout = new Promise<{ online: false }>((resolve) => {
+      timeoutId = setTimeout(() => resolve({ online: false }), 6000);
+    });
+
+    const result = await Promise.race([probe, timeout]);
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
+
+    if (result.online) {
+      setLogLevel('error');
+      return true;
+    }
+
+    console.warn(
+      'Cloud Firestore is not yet enabled or reachable on project "kunal-koko". Firebase Authentication remains active; enable Cloud Firestore in Firebase Console to activate cloud sync.'
+    );
+    return false;
+  })();
+  return connectionTestPromise;
+}
