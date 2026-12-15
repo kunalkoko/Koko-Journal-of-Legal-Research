@@ -16,7 +16,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useJournal } from '../firebase/journalStore';
+import { useJournal } from '../context/JournalContext';
 import {
   BLOG_POST_STATUSES,
   BLOG_POST_TYPES,
@@ -52,8 +52,8 @@ export function BlogUploadComposer({
   onCancelEdit,
   onSuccess,
 }: BlogUploadComposerProps) {
-  const { user, userProfile, isAdmin, isEditor, createBlogPost, updateBlogPost } = useJournal();
-  const canPublishDirectly = isAdmin || isEditor;
+  const { user, userProfile, isAdmin, createBlogPost, updateBlogPost } = useJournal();
+  const canPublishDirectly = isAdmin;
 
   const [title, setTitle] = useState(editingPost?.title || '');
   const [postType, setPostType] = useState<BlogPostType>(editingPost?.postType || 'Daily News');
@@ -68,7 +68,7 @@ export function BlogUploadComposer({
   const [sourceOrCitation, setSourceOrCitation] = useState(editingPost?.sourceOrCitation || '');
   const [featured, setFeatured] = useState(Boolean(editingPost?.featured));
   const [status, setStatus] = useState<BlogPostStatus>(
-    editingPost?.status || (canPublishDirectly ? 'Published' : 'Draft')
+    editingPost?.status || (canPublishDirectly ? 'Published' : 'Pending Review')
   );
 
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -113,7 +113,7 @@ export function BlogUploadComposer({
     setTagsText('');
     setSourceOrCitation('');
     setFeatured(false);
-    setStatus(canPublishDirectly ? 'Published' : 'Draft');
+    setStatus(canPublishDirectly ? 'Published' : 'Pending Review');
     setUploadedFileName('');
     setErrors({});
     setSubmitError('');
@@ -172,7 +172,7 @@ export function BlogUploadComposer({
       publishDate,
       sourceOrCitation,
       featured: canPublishDirectly ? featured : false,
-      status: canPublishDirectly ? status : 'Draft',
+      status: canPublishDirectly ? status : 'Pending Review',
     };
 
     const validation = validateBlogPostInput(input);
@@ -192,8 +192,8 @@ export function BlogUploadComposer({
         const created = await createBlogPost(input);
         setSuccessMsg(
           created.status === 'Published'
-            ? `Published "${created.title}" live to KJLR Daily News & Blog.`
-            : `Saved "${created.title}" as a Draft for editorial review.`
+            ? `Published "${created.title}" live to JNLR Daily News & Blog.`
+            : `Submitted "${created.title}" for Blog Editor Review & Founder Final Approval.`
         );
         resetForm();
         onSuccess?.(created, 'created');
@@ -212,7 +212,7 @@ export function BlogUploadComposer({
       <AuthorAuthPanel
         defaultTab="signin"
         heading="Sign In or Register to Upload Daily Legal News or Blog Posts"
-        description="Sign in with Google or create a free KJLR account with email & password to upload daily legal news, case updates, or blog drafts. The Publisher & Editorial Board can publish live immediately; registered contributors submit drafts for approval."
+        description="Sign in with a 6-digit email verification code or create a free JNLR account with email & password to upload daily legal news, case updates, or blog drafts. The Publisher & Editorial Board can publish live immediately; registered contributors submit drafts for approval."
       />
     );
   }
@@ -229,12 +229,12 @@ export function BlogUploadComposer({
             {editingPost ? 'Edit News / Blog Post' : 'Upload Daily News, Blog, or Update'}
           </p>
           <h2 className="font-serif text-2xl text-[#0B1F3A] font-semibold mt-0.5">
-            {editingPost ? editingPost.title : 'Publish to KJLR Daily News & Blog'}
+            {editingPost ? editingPost.title : 'Publish to JNLR Daily News & Blog'}
           </h2>
           <p className="text-xs text-[#64748B] mt-1">
             {canPublishDirectly
-              ? 'Signed in with Editorial/Publisher access — posts set to Published appear live immediately.'
-              : 'Signed in as Contributor — uploaded posts are saved as Drafts for editorial review before live publication.'}
+              ? 'Signed in as Founder — posts set to Published appear live immediately.'
+              : 'Submitted posts enter Blog Editor Review and require Founder Final Approval before appearing publicly.'}
           </p>
         </div>
         {editingPost && onCancelEdit && (
@@ -662,7 +662,7 @@ export function BlogAndNewsPage({
 
         {selectedPost.isDemo && (
           <div className="bg-[#F4F3EE] border border-[#C5A34E] p-4 text-xs sm:text-sm text-[#0B1F3A]">
-            <strong>Layout Specimen:</strong> This demonstration entry previews the KJLR Daily
+            <strong>Layout Specimen:</strong> This demonstration entry previews the JNLR Daily
             Legal News &amp; Blog reading layout. Upload a live post via the{' '}
             <strong>Upload Daily News / Blog</strong> desk to replace specimens with live daily
             dispatches.
@@ -741,15 +741,15 @@ export function BlogAndNewsPage({
         <div className="space-y-2 max-w-2xl">
           <p className="text-xs uppercase tracking-widest text-[#8B6914] font-medium flex items-center gap-1.5">
             <Newspaper className="w-3.5 h-3.5" aria-hidden="true" />
-            KJLR Daily Dispatch · News, Blogs &amp; Case Updates
+            JNLR Daily Dispatch · News, Blogs &amp; Case Updates
           </p>
           <h1 className="font-serif text-3xl sm:text-4xl text-[#0B1F3A] font-semibold">
             Daily Legal News &amp; Blog
           </h1>
           <p className="text-sm text-[#475569] leading-relaxed">
             Daily legal news updates, court &amp; legislative briefs, legal blogs, editorial notes,
-            and contemporary commentary—published separately from formally peer-reviewed KJLR
-            journal issues.
+            and contemporary commentary—published separately from formally peer-reviewed JurisNova
+            Law Review (JNLR) journal issues.
           </p>
         </div>
 

@@ -5,52 +5,32 @@ import {
   KeyRound,
   Lock,
   Mail,
-  RefreshCw,
   ShieldCheck,
   UserPlus,
   X,
 } from 'lucide-react';
-import { useJournal } from '../firebase/journalStore';
+import { useJournal, type OtpRequestResult } from '../context/JournalContext';
 import {
-  mapFirebaseAuthError,
+  formatAuthError,
+  isValidEmail,
   validateEmailSignInInput,
   validateRegistrationInput,
 } from '../utils/journalLogic';
 
-function GoogleMark() {
-  return (
-    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        fill="#4285F4"
-        d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
-      />
-      <path
-        fill="#34A853"
-        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
-      />
-      <path
-        fill="#FBBC05"
-        d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29A11.96 11.96 0 0 0 0 12c0 1.94.46 3.77 1.29 5.38l3.98-3.09z"
-      />
-      <path
-        fill="#EA4335"
-        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
-      />
-    </svg>
-  );
-}
-
 /**
- * Non-blocking email verification banner shown inside Portal for Email/Password
- * accounts that have not yet clicked their verification link.
+ * Non-blocking email verification banner shown inside Portal for password-registered
+ * accounts that have not yet verified their email address with a 6-digit code.
  */
 export function EmailVerificationNotice() {
-  const { user, resendEmailVerificationLink, refreshVerificationStatus } = useJournal();
+  const { user, requestEmailOtp, verifyEmailOtp } = useJournal();
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState<'idle' | 'code'>('idle');
+  const [code, setCode] = useState('');
+  const [otpMeta, setOtpMeta] = useState<OtpRequestResult | null>(null);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
-  if (!user || user.emailVerified) return null;
+  if (!user || user.emailVerified || user.role === 'owner') return null;
 
   return (
     <div className="bg-[#F4F3EE] border border-[#C5A34E] px-5 py-4 space-y-3">
@@ -58,12 +38,12 @@ export function EmailVerificationNotice() {
         <div className="flex items-start gap-2.5 text-xs text-[#0B1F3A]">
           <Mail className="w-4 h-4 text-[#8B6914] shrink-0 mt-0.5" aria-hidden="true" />
           <p className="leading-relaxed">
-            <strong>Optional Email Verification:</strong> Your KJLR account ({user.email}) is active
-            and ready for manuscript submissions. Verify your inbox link anytime to confirm your
-            email address for editorial notifications.
+            <strong>Verify Your Email Address:</strong> Your JNLR Author Account ({user.email}) is
+            active. Confirm your email address with a 6-digit code to ensure smooth editorial
+            correspondence.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {step === 'idle' && (
           <button
             type="button"
             disabled={busy}
@@ -72,55 +52,82 @@ export function EmailVerificationNotice() {
               setNotice('');
               setBusy(true);
               try {
-                await resendEmailVerificationLink();
-                setNotice(`Verification link sent to ${user.email}.`);
-              } catch (err) {
-                setError(mapFirebaseAuthError(err));
-              } finally {
-                setBusy(false);
-              }
-            }}
-            className="px-3 py-1.5 bg-[#0B1F3A] text-white text-xs font-medium hover:bg-[#132C50] disabled:opacity-60"
-          >
-            Resend Link
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={async () => {
-              setError('');
-              setNotice('');
-              setBusy(true);
-              try {
-                const ok = await refreshVerificationStatus();
+                const res = await requestEmailOtp({ email: user.email });
+                setOtpMeta(res);
+                setStep('code');
                 setNotice(
-                  ok
-                    ? 'Email verified successfully.'
-                    : 'Not verified yet — click the link in your inbox, then refresh.'
+                  res.smtpConfigured
+                    ? `A 6-digit verification code was sent to ${user.email}.`
+                    : `Verification code generated for ${user.email}.`
                 );
               } catch (err) {
-                setError(mapFirebaseAuthError(err));
+                setError(formatAuthError(err));
               } finally {
                 setBusy(false);
               }
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#0B1F3A] text-[#0B1F3A] text-xs font-medium hover:bg-white disabled:opacity-60"
+            className="px-3.5 py-1.5 bg-[#0B1F3A] text-white text-xs font-medium hover:bg-[#132C50] disabled:opacity-60 shrink-0"
           >
-            <RefreshCw className="w-3 h-3" aria-hidden="true" />
-            Refresh
+            {busy ? 'Sending...' : 'Send Verification Code'}
           </button>
-        </div>
+        )}
       </div>
+
+      {step === 'code' && (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setError('');
+            setBusy(true);
+            try {
+              await verifyEmailOtp({ email: user.email, code });
+              setNotice('Email verified successfully.');
+              setStep('idle');
+            } catch (err) {
+              setError(formatAuthError(err));
+            } finally {
+              setBusy(false);
+            }
+          }}
+          className="flex flex-wrap items-center gap-2.5 pt-1"
+        >
+          <input
+            type="text"
+            inputMode="numeric"
+            maxLength={6}
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+            placeholder="6-digit code"
+            className="w-36 px-3 py-1.5 bg-white border border-[#D9D5C9] text-xs font-mono tracking-widest focus:outline-none focus:border-[#0B1F3A]"
+            required
+          />
+          <button
+            type="submit"
+            disabled={busy || code.length !== 6}
+            className="px-3.5 py-1.5 bg-[#0B1F3A] text-white text-xs font-medium hover:bg-[#132C50] disabled:opacity-60"
+          >
+            {busy ? 'Verifying...' : 'Confirm Code'}
+          </button>
+          {otpMeta && !otpMeta.smtpConfigured && otpMeta.previewCode && (
+            <span className="text-xs text-[#8B6914] font-mono">
+              SMTP not configured — Preview code: <strong>{otpMeta.previewCode}</strong>
+            </span>
+          )}
+        </form>
+      )}
+
       {notice && <p className="text-xs text-emerald-800">{notice}</p>}
       {error && <p className="text-xs text-red-700">{error}</p>}
     </div>
   );
 }
 
+type AuthTabMode = 'otp' | 'signin' | 'register';
+
 interface AuthorAuthPanelProps {
   heading?: string;
   description?: string;
-  defaultTab?: 'register' | 'signin';
+  defaultTab?: 'otp' | 'register' | 'signin';
   initialName?: string;
   initialEmail?: string;
   initialBio?: string;
@@ -129,45 +136,103 @@ interface AuthorAuthPanelProps {
 }
 
 export function AuthorAuthPanel({
-  heading = 'Sign In with Google or Register a KJLR Account',
-  description = 'Sign in or create a free KJLR Author Account so your manuscripts, tracking IDs, Publisher Bio, peer-review updates, and correspondence stay linked permanently.',
-  defaultTab = 'register',
+  heading = 'Sign In or Register with Email',
+  description = 'Use your email address to sign in or register a free JurisNova Law Review (JNLR) Author Account. Every registered author receives private access to their personal Author Dashboard.',
+  defaultTab = 'otp',
   initialName = '',
   initialEmail = '',
   initialBio = '',
-  compact = false,
   onAuthenticated,
 }: AuthorAuthPanelProps) {
   const {
-    signIn,
+    requestEmailOtp,
+    verifyEmailOtp,
     signInEmail,
     registerEmailAccount,
-    sendPasswordResetLink,
+    requestPasswordReset,
+    confirmPasswordReset,
   } = useJournal();
 
-  const [tab, setTab] = useState<'register' | 'signin'>(defaultTab);
-  const [showEmailForm, setShowEmailForm] = useState(true);
-  const [showResetPrompt, setShowResetPrompt] = useState(false);
+  const [tab, setTab] = useState<AuthTabMode>(defaultTab);
+
+  // Shared fields
   const [fullName, setFullName] = useState(initialName);
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [publisherBio, setPublisherBio] = useState(initialBio);
 
+  // OTP state
+  const [otpRequested, setOtpRequested] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [otpMeta, setOtpMeta] = useState<OtpRequestResult | null>(null);
+
+  // Password reset state
+  const [showResetFlow, setShowResetFlow] = useState(false);
+  const [resetRequested, setResetRequested] = useState(false);
+  const [resetCode, setResetCode] = useState('');
+  const [newResetPassword, setNewResetPassword] = useState('');
+  const [resetMeta, setResetMeta] = useState<OtpRequestResult | null>(null);
+
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [authError, setAuthError] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const handleGoogleSignIn = async () => {
+  const resetFeedback = () => {
     setAuthError('');
     setStatusMessage('');
+    setFieldErrors({});
+  };
+
+  const handleRequestOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    resetFeedback();
+
+    const cleanEmail = email.trim();
+    if (!isValidEmail(cleanEmail)) {
+      setFieldErrors({ email: 'Enter a valid email address.' });
+      return;
+    }
+
     setBusy(true);
     try {
-      await signIn();
+      const res = await requestEmailOtp({
+        email: cleanEmail,
+        fullName: fullName.trim() || undefined,
+        publisherBio: publisherBio.trim() || undefined,
+      });
+      setOtpMeta(res);
+      setOtpRequested(true);
+      setOtpCode('');
+      setStatusMessage(
+        res.smtpConfigured
+          ? `A 6-digit verification code has been emailed to ${cleanEmail}. Enter it below within ${res.expiresInMinutes} minutes.`
+          : `Verification code generated for ${cleanEmail}. Enter the 6-digit code below to ${res.isNewAccount ? 'create your Author Account' : 'sign in'}.`
+      );
+    } catch (err) {
+      setAuthError(formatAuthError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    resetFeedback();
+
+    if (!/^\d{6}$/.test(otpCode.trim())) {
+      setFieldErrors({ otpCode: 'Enter the 6-digit verification code.' });
+      return;
+    }
+
+    setBusy(true);
+    try {
+      await verifyEmailOtp({ email: email.trim(), code: otpCode.trim() });
+      setStatusMessage('Signed in successfully! Opening your Author Dashboard...');
       onAuthenticated?.();
     } catch (err) {
-      setAuthError(mapFirebaseAuthError(err));
+      setAuthError(formatAuthError(err));
     } finally {
       setBusy(false);
     }
@@ -175,8 +240,8 @@ export function AuthorAuthPanel({
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setAuthError('');
-    setStatusMessage('');
+    resetFeedback();
+
     const validation = validateRegistrationInput({
       fullName,
       email,
@@ -196,11 +261,11 @@ export function AuthorAuthPanel({
         publisherBio,
       });
       setStatusMessage(
-        'Account created and signed in! Your KJLR Author Account is active immediately.'
+        'Author account registered and signed in! You now have full access to your personal Author Dashboard.'
       );
       onAuthenticated?.();
     } catch (err) {
-      setAuthError(mapFirebaseAuthError(err));
+      setAuthError(formatAuthError(err));
     } finally {
       setBusy(false);
     }
@@ -208,8 +273,8 @@ export function AuthorAuthPanel({
 
   const handleEmailSignInSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setAuthError('');
-    setStatusMessage('');
+    resetFeedback();
+
     const validation = validateEmailSignInInput({ email, password });
     setFieldErrors(validation.errors);
     if (!validation.valid) return;
@@ -217,32 +282,68 @@ export function AuthorAuthPanel({
     setBusy(true);
     try {
       await signInEmail(email, password);
+      setStatusMessage('Signed in successfully.');
       onAuthenticated?.();
     } catch (err) {
-      setAuthError(mapFirebaseAuthError(err));
+      setAuthError(formatAuthError(err));
     } finally {
       setBusy(false);
     }
   };
 
-  const handlePasswordReset = async () => {
-    setAuthError('');
-    setStatusMessage('');
+  const handleRequestReset = async () => {
+    resetFeedback();
     const cleanEmail = email.trim();
-    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setFieldErrors({ email: 'Enter your registered email address first to receive a reset link.' });
+    if (!isValidEmail(cleanEmail)) {
+      setFieldErrors({ email: 'Enter your registered email address first.' });
       return;
     }
-    setFieldErrors({});
+
     setBusy(true);
     try {
-      await sendPasswordResetLink(cleanEmail);
+      const res = await requestPasswordReset(cleanEmail);
+      setResetMeta(res);
+      setResetRequested(true);
+      setResetCode('');
+      setNewResetPassword('');
       setStatusMessage(
-        `Password reset email sent to ${cleanEmail}. Check your inbox (and spam folder) to choose a new password.`
+        res.smtpConfigured
+          ? `A 6-digit password reset code was sent to ${cleanEmail}.`
+          : `Password reset code generated for ${cleanEmail}.`
       );
-      setShowResetPrompt(false);
     } catch (err) {
-      setAuthError(mapFirebaseAuthError(err));
+      setAuthError(formatAuthError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    resetFeedback();
+
+    if (!/^\d{6}$/.test(resetCode.trim())) {
+      setFieldErrors({ resetCode: 'Enter the 6-digit reset code.' });
+      return;
+    }
+    if (newResetPassword.length < 6) {
+      setFieldErrors({ newResetPassword: 'New password must be at least 6 characters.' });
+      return;
+    }
+
+    setBusy(true);
+    try {
+      await confirmPasswordReset({
+        email: email.trim(),
+        code: resetCode.trim(),
+        newPassword: newResetPassword,
+      });
+      setStatusMessage('Password updated and signed in successfully.');
+      setShowResetFlow(false);
+      setResetRequested(false);
+      onAuthenticated?.();
+    } catch (err) {
+      setAuthError(formatAuthError(err));
     } finally {
       setBusy(false);
     }
@@ -254,7 +355,7 @@ export function AuthorAuthPanel({
       <div className="bg-[#0B1F3A] text-white px-6 py-5 space-y-1.5">
         <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.18em] text-[#C5A34E] font-semibold">
           <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          KJLR Secure Authentication
+          JNLR Email Author Authentication
         </div>
         <h2 className="font-serif text-xl sm:text-2xl font-semibold text-white leading-snug">
           {heading}
@@ -263,34 +364,65 @@ export function AuthorAuthPanel({
       </div>
 
       <div className="p-6 space-y-5 bg-[#FBFBF9]">
-        {/* Primary Action: Instant Google Login / Registration */}
-        <div className="space-y-2">
+        {/* Mode Switcher */}
+        <div
+          role="tablist"
+          aria-label="Email authentication method"
+          className="grid grid-cols-3 border border-[#D9D5C9] bg-white p-1 gap-1"
+        >
           <button
             type="button"
-            disabled={busy}
-            onClick={handleGoogleSignIn}
-            className="w-full inline-flex items-center justify-center gap-3 px-5 py-3.5 bg-white border-2 border-[#0B1F3A] text-[#0B1F3A] text-sm font-semibold hover:bg-[#F4F3EE] transition-colors disabled:opacity-60"
+            role="tab"
+            aria-selected={tab === 'otp'}
+            onClick={() => {
+              setTab('otp');
+              setShowResetFlow(false);
+              resetFeedback();
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 py-2 px-2 text-xs font-semibold transition-colors ${
+              tab === 'otp'
+                ? 'bg-[#0B1F3A] text-white'
+                : 'text-[#475569] hover:text-[#0B1F3A]'
+            }`}
           >
-            <GoogleMark />
-            <span>{busy ? 'Connecting to Google...' : 'Continue with Google (Login or Register)'}</span>
+            <Mail className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Email Code</span>
           </button>
-          <p className="text-[11px] text-[#64748B] flex items-center justify-center gap-1.5 text-center">
-            <ShieldCheck className="w-3.5 h-3.5 text-[#8B6914] shrink-0" aria-hidden="true" />
-            Fastest option — automatically signs in existing authors or registers a new KJLR Author Account.
-          </p>
-        </div>
-
-        {/* Toggle / Divider for Email Registration & Sign-In */}
-        <div className="relative flex items-center">
-          <div className="flex-grow border-t border-[#D9D5C9]" />
           <button
             type="button"
-            onClick={() => setShowEmailForm((prev) => !prev)}
-            className="mx-3 text-[11px] uppercase tracking-wider font-semibold text-[#475569] hover:text-[#0B1F3A]"
+            role="tab"
+            aria-selected={tab === 'signin'}
+            onClick={() => {
+              setTab('signin');
+              setShowResetFlow(false);
+              resetFeedback();
+            }}
+            className={`py-2 px-2 text-xs font-semibold transition-colors ${
+              tab === 'signin'
+                ? 'bg-[#0B1F3A] text-white'
+                : 'text-[#475569] hover:text-[#0B1F3A]'
+            }`}
           >
-            {showEmailForm ? 'Or Register / Sign In with Email' : 'Or Register / Sign In with Email ↓'}
+            Sign In
           </button>
-          <div className="flex-grow border-t border-[#D9D5C9]" />
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'register'}
+            onClick={() => {
+              setTab('register');
+              setShowResetFlow(false);
+              resetFeedback();
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 py-2 px-2 text-xs font-semibold transition-colors ${
+              tab === 'register'
+                ? 'bg-[#0B1F3A] text-white'
+                : 'text-[#475569] hover:text-[#0B1F3A]'
+            }`}
+          >
+            <UserPlus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Register</span>
+          </button>
         </div>
 
         {authError && (
@@ -313,267 +445,438 @@ export function AuthorAuthPanel({
           </div>
         )}
 
-        {(showEmailForm || !compact) && (
+        {/* TAB 1: Passwordless Email OTP (Login or Register with Email only) */}
+        {tab === 'otp' && (
           <div className="space-y-4">
-            <div
-              role="tablist"
-              aria-label="Email account authentication mode"
-              className="grid grid-cols-2 border border-[#D9D5C9] bg-white p-1"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === 'register'}
-                onClick={() => {
-                  setTab('register');
-                  setShowResetPrompt(false);
-                  setFieldErrors({});
-                  setAuthError('');
-                }}
-                className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold transition-colors ${
-                  tab === 'register'
-                    ? 'bg-[#0B1F3A] text-white'
-                    : 'text-[#475569] hover:text-[#0B1F3A]'
-                }`}
-              >
-                <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
-                Register New Account
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === 'signin'}
-                onClick={() => {
-                  setTab('signin');
-                  setShowResetPrompt(false);
-                  setFieldErrors({});
-                  setAuthError('');
-                }}
-                className={`py-2 px-3 text-xs font-semibold transition-colors ${
-                  tab === 'signin'
-                    ? 'bg-[#0B1F3A] text-white'
-                    : 'text-[#475569] hover:text-[#0B1F3A]'
-                }`}
-              >
-                Sign In with Email
-              </button>
-            </div>
+            {!otpRequested ? (
+              <form onSubmit={handleRequestOtp} className="space-y-3.5" noValidate>
+                <p className="text-xs text-[#475569] leading-relaxed">
+                  Enter your email address to receive a one-time 6-digit verification code. Works
+                  seamlessly for both new author registration and returning authors — no external
+                  account required.
+                </p>
 
-            {tab === 'register' ? (
-              <form onSubmit={handleRegisterSubmit} className="space-y-3.5" noValidate>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label
-                      htmlFor="auth-reg-name"
-                      className="block text-xs font-semibold text-[#0B1F3A] mb-1"
-                    >
-                      Author / Publisher Full Name *
-                    </label>
-                    <input
-                      id="auth-reg-name"
-                      type="text"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="e.g., Adv. Priya Nair"
-                      className="w-full px-3 py-2 bg-white border border-[#D9D5C9] text-sm focus:outline-none focus:border-[#0B1F3A]"
-                      required
-                    />
-                    {fieldErrors.fullName && (
-                      <p className="text-xs text-red-700 mt-1">{fieldErrors.fullName}</p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="auth-reg-email"
-                      className="block text-xs font-semibold text-[#0B1F3A] mb-1"
-                    >
-                      Email Address *
-                    </label>
-                    <input
-                      id="auth-reg-email"
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="author@university.edu"
-                      className="w-full px-3 py-2 bg-white border border-[#D9D5C9] text-sm focus:outline-none focus:border-[#0B1F3A]"
-                      required
-                    />
-                    {fieldErrors.email && (
-                      <p className="text-xs text-red-700 mt-1">{fieldErrors.email}</p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="auth-reg-password"
-                      className="block text-xs font-semibold text-[#0B1F3A] mb-1"
-                    >
-                      Create Password (min 6 chars) *
-                    </label>
-                    <input
-                      id="auth-reg-password"
-                      type="password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="At least 6 characters"
-                      className="w-full px-3 py-2 bg-white border border-[#D9D5C9] text-sm focus:outline-none focus:border-[#0B1F3A]"
-                      required
-                    />
-                    {fieldErrors.password && (
-                      <p className="text-xs text-red-700 mt-1">{fieldErrors.password}</p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="auth-reg-confirm"
-                      className="block text-xs font-semibold text-[#0B1F3A] mb-1"
-                    >
-                      Confirm Password *
-                    </label>
-                    <input
-                      id="auth-reg-confirm"
-                      type="password"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Re-enter password"
-                      className="w-full px-3 py-2 bg-white border border-[#D9D5C9] text-sm focus:outline-none focus:border-[#0B1F3A]"
-                      required
-                    />
-                    {fieldErrors.confirmPassword && (
-                      <p className="text-xs text-red-700 mt-1">{fieldErrors.confirmPassword}</p>
-                    )}
-                  </div>
+                <div>
+                  <label
+                    htmlFor="auth-otp-email"
+                    className="block text-xs font-semibold text-[#0B1F3A] mb-1"
+                  >
+                    Email Address *
+                  </label>
+                  <input
+                    id="auth-otp-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="author@university.edu"
+                    className="w-full px-3.5 py-2.5 bg-white border border-[#D9D5C9] text-sm focus:outline-none focus:border-[#0B1F3A]"
+                    required
+                  />
+                  {fieldErrors.email && (
+                    <p className="text-xs text-red-700 mt-1">{fieldErrors.email}</p>
+                  )}
                 </div>
 
                 <div>
                   <label
-                    htmlFor="auth-reg-bio"
+                    htmlFor="auth-otp-name"
                     className="block text-xs font-semibold text-[#0B1F3A] mb-1"
                   >
-                    Short Author / Publisher Bio (Optional — saved to your profile)
+                    Author Full Name (Optional for new accounts)
                   </label>
-                  <textarea
-                    id="auth-reg-bio"
-                    rows={2}
-                    value={publisherBio}
-                    onChange={(e) => setPublisherBio(e.target.value)}
-                    placeholder="Briefly describe your academic background, institution, or areas of legal research..."
-                    className="w-full px-3 py-2 bg-white border border-[#D9D5C9] text-sm focus:outline-none focus:border-[#0B1F3A]"
+                  <input
+                    id="auth-otp-name"
+                    type="text"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="e.g., Adv. Priya Nair"
+                    className="w-full px-3.5 py-2.5 bg-white border border-[#D9D5C9] text-sm focus:outline-none focus:border-[#0B1F3A]"
                   />
-                  {fieldErrors.publisherBio && (
-                    <p className="text-xs text-red-700 mt-1">{fieldErrors.publisherBio}</p>
-                  )}
                 </div>
 
                 <button
                   type="submit"
                   disabled={busy}
-                  className="w-full py-2.5 px-5 bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#132C50] disabled:opacity-60 transition-colors"
+                  className="w-full py-3 px-5 bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#132C50] disabled:opacity-60 transition-colors"
                 >
-                  {busy ? 'Creating Author Account...' : 'Register KJLR Author Account'}
+                  {busy ? 'Sending Verification Code...' : 'Send 6-Digit Email Code'}
                 </button>
               </form>
             ) : (
-              <form onSubmit={handleEmailSignInSubmit} className="space-y-3.5" noValidate>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label
-                      htmlFor="auth-login-email"
-                      className="block text-xs font-semibold text-[#0B1F3A] mb-1"
-                    >
-                      Email Address *
-                    </label>
-                    <input
-                      id="auth-login-email"
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="author@university.edu"
-                      className="w-full px-3 py-2 bg-white border border-[#D9D5C9] text-sm focus:outline-none focus:border-[#0B1F3A]"
-                      required
-                    />
-                    {fieldErrors.email && (
-                      <p className="text-xs text-red-700 mt-1">{fieldErrors.email}</p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="auth-login-password"
-                      className="block text-xs font-semibold text-[#0B1F3A] mb-1"
-                    >
-                      Password *
-                    </label>
-                    <input
-                      id="auth-login-password"
-                      type="password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Enter your password"
-                      className="w-full px-3 py-2 bg-white border border-[#D9D5C9] text-sm focus:outline-none focus:border-[#0B1F3A]"
-                      required
-                    />
-                    {fieldErrors.password && (
-                      <p className="text-xs text-red-700 mt-1">{fieldErrors.password}</p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowResetPrompt((v) => !v);
-                      setAuthError('');
-                    }}
-                    className="inline-flex items-center gap-1.5 text-[#0B1F3A] hover:text-[#8B6914] underline underline-offset-4 font-medium"
-                  >
-                    <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
-                    Forgot Password?
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTab('register');
-                      setFieldErrors({});
-                      setAuthError('');
-                    }}
-                    className="text-[#475569] hover:text-[#0B1F3A]"
-                  >
-                    Need an account? Register &rarr;
-                  </button>
-                </div>
-
-                {showResetPrompt && (
-                  <div className="bg-[#F4F3EE] border border-[#D9D5C9] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <p className="text-xs text-[#334155]">
-                      Send a Firebase password reset link to{' '}
-                      <strong className="text-[#0B1F3A]">{email.trim() || 'your email above'}</strong>.
+              <form onSubmit={handleVerifyOtp} className="space-y-4" noValidate>
+                {otpMeta && !otpMeta.smtpConfigured && otpMeta.previewCode && (
+                  <div className="bg-[#FFFBEB] border border-[#C5A34E] p-3.5 space-y-1 text-xs text-[#0B1F3A]">
+                    <p className="font-semibold text-[#8B6914]">
+                      Preview Verification Code (SMTP Not Configured)
                     </p>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={handlePasswordReset}
-                      className="px-3.5 py-2 bg-[#8B6914] text-white text-xs font-semibold hover:bg-[#755710] disabled:opacity-60 whitespace-nowrap"
-                    >
-                      Send Reset Email
-                    </button>
+                    <p className="leading-relaxed">
+                      Live outbound email delivery requires SMTP environment settings (
+                      <span className="font-mono">SMTP_HOST</span>,{' '}
+                      <span className="font-mono">SMTP_USER</span>,{' '}
+                      <span className="font-mono">SMTP_PASS</span>). Use this temporary verification
+                      code to complete sign-in now:
+                    </p>
+                    <p className="font-mono text-lg font-bold tracking-[0.25em] text-[#0B1F3A] pt-1">
+                      {otpMeta.previewCode}
+                    </p>
                   </div>
                 )}
+
+                <div>
+                  <label
+                    htmlFor="auth-otp-code"
+                    className="block text-xs font-semibold text-[#0B1F3A] mb-1"
+                  >
+                    Enter 6-Digit Code Sent to {email.trim()} *
+                  </label>
+                  <input
+                    id="auth-otp-code"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="000000"
+                    className="w-full px-3.5 py-2.5 bg-white border border-[#D9D5C9] text-base font-mono tracking-[0.3em] text-center focus:outline-none focus:border-[#0B1F3A]"
+                    required
+                  />
+                  {fieldErrors.otpCode && (
+                    <p className="text-xs text-red-700 mt-1">{fieldErrors.otpCode}</p>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOtpRequested(false);
+                      setOtpCode('');
+                      setOtpMeta(null);
+                      resetFeedback();
+                    }}
+                    className="text-[#475569] hover:text-[#0B1F3A] underline underline-offset-4"
+                  >
+                    Change email address
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleRequestOtp}
+                    className="text-[#0B1F3A] hover:text-[#8B6914] font-medium underline underline-offset-4"
+                  >
+                    Resend 6-digit code
+                  </button>
+                </div>
 
                 <button
                   type="submit"
                   disabled={busy}
-                  className="w-full py-2.5 px-5 bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#132C50] disabled:opacity-60 transition-colors"
+                  className="w-full py-3 px-5 bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#132C50] disabled:opacity-60 transition-colors"
                 >
-                  {busy ? 'Signing In...' : 'Sign In with Email'}
+                  {busy ? 'Verifying Code...' : 'Verify & Open Author Dashboard'}
                 </button>
               </form>
             )}
           </div>
         )}
+
+        {/* TAB 2: Email + Password Sign In & Reset */}
+        {tab === 'signin' && (
+          <div className="space-y-4">
+            <form onSubmit={handleEmailSignInSubmit} className="space-y-3.5" noValidate>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label
+                    htmlFor="auth-login-email"
+                    className="block text-xs font-semibold text-[#0B1F3A] mb-1"
+                  >
+                    Email Address *
+                  </label>
+                  <input
+                    id="auth-login-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="author@university.edu"
+                    className="w-full px-3 py-2 bg-white border border-[#D9D5C9] text-sm focus:outline-none focus:border-[#0B1F3A]"
+                    required
+                  />
+                  {fieldErrors.email && (
+                    <p className="text-xs text-red-700 mt-1">{fieldErrors.email}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="auth-login-password"
+                    className="block text-xs font-semibold text-[#0B1F3A] mb-1"
+                  >
+                    Password *
+                  </label>
+                  <input
+                    id="auth-login-password"
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter your password"
+                    className="w-full px-3 py-2 bg-white border border-[#D9D5C9] text-sm focus:outline-none focus:border-[#0B1F3A]"
+                    required
+                  />
+                  {fieldErrors.password && (
+                    <p className="text-xs text-red-700 mt-1">{fieldErrors.password}</p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowResetFlow((v) => !v);
+                    setResetRequested(false);
+                    setAuthError('');
+                  }}
+                  className="inline-flex items-center gap-1.5 text-[#0B1F3A] hover:text-[#8B6914] underline underline-offset-4 font-medium"
+                >
+                  <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                  Forgot Password?
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab('otp');
+                    resetFeedback();
+                  }}
+                  className="text-[#475569] hover:text-[#0B1F3A]"
+                >
+                  Prefer passwordless Email Code &rarr;
+                </button>
+              </div>
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full py-2.5 px-5 bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#132C50] disabled:opacity-60 transition-colors"
+              >
+                {busy ? 'Signing In...' : 'Sign In with Email'}
+              </button>
+            </form>
+
+            {showResetFlow && (
+              <div className="bg-[#F4F3EE] border border-[#D9D5C9] p-4 space-y-3">
+                <p className="text-xs font-semibold text-[#0B1F3A]">
+                  Reset Password via Email Code
+                </p>
+                {!resetRequested ? (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <p className="text-xs text-[#334155]">
+                      Send a 6-digit password reset code to{' '}
+                      <strong className="text-[#0B1F3A]">
+                        {email.trim() || 'your email address above'}
+                      </strong>
+                      .
+                    </p>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleRequestReset}
+                      className="px-3.5 py-2 bg-[#8B6914] text-white text-xs font-semibold hover:bg-[#755710] disabled:opacity-60 whitespace-nowrap"
+                    >
+                      Send Reset Code
+                    </button>
+                  </div>
+                ) : (
+                  <form onSubmit={handleConfirmReset} className="space-y-3" noValidate>
+                    {resetMeta && !resetMeta.smtpConfigured && resetMeta.previewCode && (
+                      <p className="text-xs text-[#8B6914] font-mono bg-white border border-[#C5A34E] px-3 py-2">
+                        SMTP not configured — Preview reset code:{' '}
+                        <strong>{resetMeta.previewCode}</strong>
+                      </p>
+                    )}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label
+                          htmlFor="auth-reset-code"
+                          className="block text-xs font-semibold text-[#0B1F3A] mb-1"
+                        >
+                          6-Digit Reset Code *
+                        </label>
+                        <input
+                          id="auth-reset-code"
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={resetCode}
+                          onChange={(e) =>
+                            setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6))
+                          }
+                          placeholder="000000"
+                          className="w-full px-3 py-2 bg-white border border-[#D9D5C9] text-sm font-mono tracking-widest focus:outline-none focus:border-[#0B1F3A]"
+                        />
+                        {fieldErrors.resetCode && (
+                          <p className="text-xs text-red-700 mt-1">{fieldErrors.resetCode}</p>
+                        )}
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="auth-reset-new-pw"
+                          className="block text-xs font-semibold text-[#0B1F3A] mb-1"
+                        >
+                          New Password (min 6 chars) *
+                        </label>
+                        <input
+                          id="auth-reset-new-pw"
+                          type="password"
+                          value={newResetPassword}
+                          onChange={(e) => setNewResetPassword(e.target.value)}
+                          placeholder="Choose a new password"
+                          className="w-full px-3 py-2 bg-white border border-[#D9D5C9] text-sm focus:outline-none focus:border-[#0B1F3A]"
+                        />
+                        {fieldErrors.newResetPassword && (
+                          <p className="text-xs text-red-700 mt-1">
+                            {fieldErrors.newResetPassword}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="px-4 py-2 bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#132C50] disabled:opacity-60"
+                    >
+                      {busy ? 'Updating Password...' : 'Update Password & Sign In'}
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: Email + Password Author Registration */}
+        {tab === 'register' && (
+          <form onSubmit={handleRegisterSubmit} className="space-y-3.5" noValidate>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label
+                  htmlFor="auth-reg-name"
+                  className="block text-xs font-semibold text-[#0B1F3A] mb-1"
+                >
+                  Author Full Name *
+                </label>
+                <input
+                  id="auth-reg-name"
+                  type="text"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="e.g., Adv. Priya Nair"
+                  className="w-full px-3 py-2 bg-white border border-[#D9D5C9] text-sm focus:outline-none focus:border-[#0B1F3A]"
+                  required
+                />
+                {fieldErrors.fullName && (
+                  <p className="text-xs text-red-700 mt-1">{fieldErrors.fullName}</p>
+                )}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="auth-reg-email"
+                  className="block text-xs font-semibold text-[#0B1F3A] mb-1"
+                >
+                  Email Address *
+                </label>
+                <input
+                  id="auth-reg-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="author@university.edu"
+                  className="w-full px-3 py-2 bg-white border border-[#D9D5C9] text-sm focus:outline-none focus:border-[#0B1F3A]"
+                  required
+                />
+                {fieldErrors.email && (
+                  <p className="text-xs text-red-700 mt-1">{fieldErrors.email}</p>
+                )}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="auth-reg-password"
+                  className="block text-xs font-semibold text-[#0B1F3A] mb-1"
+                >
+                  Create Password (min 6 chars) *
+                </label>
+                <input
+                  id="auth-reg-password"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="At least 6 characters"
+                  className="w-full px-3 py-2 bg-white border border-[#D9D5C9] text-sm focus:outline-none focus:border-[#0B1F3A]"
+                  required
+                />
+                {fieldErrors.password && (
+                  <p className="text-xs text-red-700 mt-1">{fieldErrors.password}</p>
+                )}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="auth-reg-confirm"
+                  className="block text-xs font-semibold text-[#0B1F3A] mb-1"
+                >
+                  Confirm Password *
+                </label>
+                <input
+                  id="auth-reg-confirm"
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter password"
+                  className="w-full px-3 py-2 bg-white border border-[#D9D5C9] text-sm focus:outline-none focus:border-[#0B1F3A]"
+                  required
+                />
+                {fieldErrors.confirmPassword && (
+                  <p className="text-xs text-red-700 mt-1">{fieldErrors.confirmPassword}</p>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="auth-reg-bio"
+                className="block text-xs font-semibold text-[#0B1F3A] mb-1"
+              >
+                Short Author Bio (Optional — saved to your profile)
+              </label>
+              <textarea
+                id="auth-reg-bio"
+                rows={2}
+                value={publisherBio}
+                onChange={(e) => setPublisherBio(e.target.value)}
+                placeholder="Briefly describe your academic background, institution, or areas of legal research..."
+                className="w-full px-3 py-2 bg-white border border-[#D9D5C9] text-sm focus:outline-none focus:border-[#0B1F3A]"
+              />
+              {fieldErrors.publisherBio && (
+                <p className="text-xs text-red-700 mt-1">{fieldErrors.publisherBio}</p>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full py-2.5 px-5 bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#132C50] disabled:opacity-60 transition-colors"
+            >
+              {busy ? 'Creating Author Account...' : 'Register JNLR Author Account'}
+            </button>
+          </form>
+        )}
+
+        <p className="text-[11px] text-[#64748B] flex items-center justify-center gap-1.5 text-center pt-1 border-t border-[#E6E3DA]">
+          <ShieldCheck className="w-3.5 h-3.5 text-[#8B6914] shrink-0" aria-hidden="true" />
+          Private Author Accounts — your manuscripts and correspondence remain visible only to you
+          and the editorial desk.
+        </p>
       </div>
     </div>
   );
@@ -582,7 +885,7 @@ export function AuthorAuthPanel({
 interface AuthorAuthModalProps {
   open: boolean;
   onClose: () => void;
-  defaultTab?: 'register' | 'signin';
+  defaultTab?: 'otp' | 'register' | 'signin';
   initialName?: string;
   initialEmail?: string;
   initialBio?: string;
@@ -593,12 +896,12 @@ interface AuthorAuthModalProps {
 export function AuthorAuthModal({
   open,
   onClose,
-  defaultTab = 'register',
+  defaultTab = 'otp',
   initialName = '',
   initialEmail = '',
   initialBio = '',
-  heading = 'Sign In or Register — KJLR Account',
-  description = 'Sign in with Google or create a free KJLR account with email and password to submit manuscripts, track reviews, and manage your Publisher Bio.',
+  heading = 'Sign In or Register — JNLR Author Account',
+  description = 'Authenticate using a 6-digit email verification code or email & password to submit legal manuscripts, upload PDF or Word documents, and track editorial decisions.',
 }: AuthorAuthModalProps) {
   if (!open) return null;
 

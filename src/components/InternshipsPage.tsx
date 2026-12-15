@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowRight, BookOpen, CheckCircle2, Clock, FileText, Newspaper } from 'lucide-react';
-import { useJournal } from '../firebase/journalStore';
+import { useJournal } from '../context/JournalContext';
 import { isValidEmail } from '../utils/journalLogic';
 import type { RoutePage } from './Layout';
 
@@ -38,7 +38,7 @@ const PLANNED_TRACKS = [
     title: 'Daily Legal News & Blog Desk',
     icon: Newspaper,
     summary:
-      'Draft crisp daily court briefs, High Court and Supreme Court case updates, legislative summaries, and accessible legal commentary for the KJLR Daily News & Blog section.',
+      'Draft crisp daily court briefs, High Court and Supreme Court case updates, legislative summaries, and accessible legal commentary for the JNLR Daily News & Blog section.',
   },
 ] as const;
 
@@ -91,7 +91,7 @@ export function InternshipsPage({ onNavigate }: InternshipsPageProps) {
 
       setSubmitState('success');
       setFeedback(
-        `Interest recorded and forwarded to ${res.recipientEmail}. You will be notified when KJLR opens applications for the inaugural internship cohort.`
+        `Interest recorded and forwarded to ${res.recipientEmail}. You will be notified when JurisNova Law Review (JNLR) opens applications for the inaugural internship cohort.`
       );
       setFullName('');
       setEmail('');
@@ -115,10 +115,10 @@ export function InternshipsPage({ onNavigate }: InternshipsPageProps) {
               {settings.publisher} · Academic Mentorship &amp; Training · Coming Soon
             </p>
             <h1 className="font-serif text-3xl sm:text-5xl font-semibold leading-[1.14] text-white">
-              KJLR Legal Research &amp; Editorial Internship Program
+              JNLR Legal Research &amp; Editorial Internship Program
             </h1>
             <p className="text-sm sm:text-base text-[#CBD5E1] leading-relaxed">
-              Koko Journal of Legal Research is preparing to launch a structured, merit-based remote
+              JurisNova Law Review is preparing to launch a structured, merit-based remote
               internship program for law students and early-career legal researchers. Applications
               are not open yet—inaugural cohort dates, intake guidelines, and formal application
               forms will be announced here shortly.
@@ -258,8 +258,8 @@ export function InternshipsPage({ onNavigate }: InternshipsPageProps) {
                 Get Notified When Applications Open
               </h2>
               <p className="text-xs sm:text-sm text-[#475569]">
-                Leave your academic contact details to receive an email notice as soon as KJLR
-                opens its inaugural internship intake.
+                Leave your academic contact details to receive an email notice as soon as JurisNova
+                Law Review (JNLR) opens its inaugural internship intake.
               </p>
             </div>
 

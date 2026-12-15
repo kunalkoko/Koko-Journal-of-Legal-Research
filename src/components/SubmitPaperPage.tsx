@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Check, CheckCircle2, FileUp, Lock, MailCheck, UserCheck } from 'lucide-react';
-import { useJournal } from '../firebase/journalStore';
+import { useJournal } from '../context/JournalContext';
 import {
   LEGAL_CATEGORIES,
   RESEARCH_VISIBILITY_FEE_INR,
@@ -46,6 +46,7 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
   const [submissionType, setSubmissionType] = useState<PublicationType>('research_paper');
   const [fileName, setFileName] = useState('');
   const [fileSizeBytes, setFileSizeBytes] = useState(0);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [manuscriptContentText, setManuscriptContentText] = useState('');
   const [originalityDeclared, setOriginalityDeclared] = useState(false);
   const [copyrightConsent, setCopyrightConsent] = useState(false);
@@ -83,8 +84,10 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
     if (!file) {
       setFileName('');
       setFileSizeBytes(0);
+      setSelectedFile(null);
       return;
     }
+    setSelectedFile(file);
     setFileName(file.name);
     setFileSizeBytes(file.size);
     setErrors((prev) => {
@@ -115,7 +118,7 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
     if (!isAuthenticatedAuthor) {
       setAuthModalOpen(true);
       setSubmitError(
-        'Please sign in with Google or register a free KJLR Author Account to upload your manuscript. Your entered manuscript details are preserved.'
+        'Please sign in or register a free JNLR Author Account with your email address to upload your manuscript. Your entered details are preserved.'
       );
       return;
     }
@@ -169,7 +172,7 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
           expectedSpamAnswer: '7',
           honeypot,
         },
-        { syncBioToProfile: saveBioToProfile }
+        { syncBioToProfile: saveBioToProfile, file: selectedFile }
       );
       setReceipt(result);
     } catch (err) {
@@ -255,13 +258,13 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
             </pre>
             <p className="text-xs text-[#0B1F3A] bg-[#F4F3EE] border border-[#C5A34E] px-4 py-2.5">
               <strong>Direct Admin Approval:</strong> Your manuscript is now queued directly for
-              KJLR Administrator approval. As soon as the Administrator approves it, your paper will
-              appear live on the KJLR website automatically.
+              JurisNova Law Review (JNLR) Administrator approval. As soon as the Administrator approves it, your paper will
+              appear live on the JNLR website automatically.
             </p>
             {!receipt.savedToCloud && (
               <p className="text-xs text-[#8B6914]">
-                Session preview notice: Sign in with your Google Author Account in the Portal to
-                persist future manuscripts directly to the KJLR Firestore database across devices.
+                Session notice: Sign in with your JNLR Email Author Account in the Portal to persist
+                future manuscripts directly to the database.
               </p>
             )}
           </div>
@@ -283,6 +286,7 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
                 setKeywordsText('');
                 setFileName('');
                 setFileSizeBytes(0);
+                setSelectedFile(null);
                 setManuscriptContentText('');
                 setOriginalityDeclared(false);
                 setCopyrightConsent(false);
@@ -301,7 +305,7 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
                 Website Publication is Free (₹0) · External Platforms Optional
               </p>
               <p className="text-xs text-[#334155] leading-relaxed">
-                Publishing on the KJLR website costs ₹0. If you also want optional assistance
+                Publishing on the JurisNova Law Review (JNLR) website costs ₹0. If you also want optional assistance
                 publishing or preparing metadata for external platforms (SSRN – Elsevier,
                 Academia.edu, Google Scholar readiness), paid visibility support is available
                 separately at ₹399 / Paper.
@@ -338,7 +342,7 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
             Publish Your Research Paper — Free or Paid Platform Assistance
           </h1>
           <p className="text-sm text-[#475569] max-w-3xl leading-relaxed">
-            Choose whether you want to publish directly on the Koko Journal of Legal Research
+            Choose whether you want to publish directly on the JurisNova Law Review (JNLR)
             website for <strong>free (₹0)</strong>, or request optional paid assistance (
             <strong>₹{RESEARCH_VISIBILITY_FEE_INR} / Paper</strong>) for external academic platforms
             (SSRN – Elsevier, Academia.edu, and Google Scholar readiness).
@@ -373,7 +377,7 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
                     Option 1 · Free Website Publication
                   </p>
                   <p className="font-serif text-xl sm:text-2xl font-semibold mt-1">
-                    KJLR Website Publication
+                    JNLR Website Publication
                   </p>
                 </div>
                 <span className="font-serif text-2xl sm:text-3xl font-semibold tabular-nums whitespace-nowrap shrink-0">
@@ -399,7 +403,7 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
                     }`}
                     aria-hidden="true"
                   />
-                  <span>100% free submission, double-blind peer review &amp; KJLR website publication.</span>
+                  <span>100% free submission, double-blind peer review &amp; JNLR website publication.</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <Check
@@ -408,7 +412,7 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
                     }`}
                     aria-hidden="true"
                   />
-                  <span>Includes unique KJLR Tracking ID, downloadable PDF &amp; OSCOLA / Bluebook / APA citations.</span>
+                  <span>Includes unique JNLR Tracking ID, downloadable PDF &amp; OSCOLA / Bluebook / APA citations.</span>
                 </li>
               </ul>
             </div>
@@ -508,16 +512,16 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
                 Login / Registration Required
               </div>
               <p className="text-xs text-[#CBD5E1] leading-relaxed">
-                Authors must sign in with Google or register a KJLR Author Account before uploading
-                a manuscript so tracking IDs, Publisher Bios, and editorial decisions stay securely
-                linked to your dashboard.
+                Authors must sign in or register a free JNLR Author Account using their email address
+                before uploading a manuscript so tracking IDs, Author Bios, and editorial decisions
+                stay securely linked to your private dashboard.
               </p>
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
                 className="w-full py-2.5 px-4 bg-[#C5A34E] text-[#071324] text-xs font-semibold hover:bg-[#d6b765] transition-colors"
               >
-                Sign In with Google / Register
+                Sign In / Register with Email
               </button>
             </div>
           ) : (
@@ -540,11 +544,11 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
                 Free Website Submission Checklist
               </h2>
               <ul className="space-y-2 list-disc pl-4 leading-relaxed">
-                <li>Manuscript prepared in Microsoft Word (.doc or .docx) format.</li>
+                <li>Manuscript prepared in PDF (.pdf) or Microsoft Word (.doc or .docx) format.</li>
                 <li>Author identifying information removed from manuscript body for double-blind review.</li>
                 <li>Consistent citation style (OSCOLA, Bluebook, or APA).</li>
                 <li>Original, unpublished work not under concurrent review elsewhere.</li>
-                <li>Zero submission fee and <strong>100% Free KJLR Website Publication (₹0)</strong>; acceptance is strictly merit-based.</li>
+                <li>Zero submission fee and <strong>100% Free JNLR Website Publication (₹0)</strong>; acceptance is strictly merit-based.</li>
                 <li>Want external platforms too? Switch to Option 2 above or add it after submitting free.</li>
               </ul>
               <div className="pt-2 flex gap-4 font-medium text-[#0B1F3A]">
@@ -574,7 +578,7 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
                 <li>Covers <strong>SSRN – Elsevier</strong>, <strong>Academia.edu</strong>, and <strong>Google Scholar</strong> discoverability readiness.</li>
                 <li>Direct <strong>₹{RESEARCH_VISIBILITY_FEE_INR}</strong> payment via Official UPI QR Code, Auto ₹{RESEARCH_VISIBILITY_FEE_INR} QR, UPI App, or Bank Transfer.</li>
                 <li>Order processing activates immediately after you enter your UTR / Transaction ID.</li>
-                <li>Completely optional and independent from KJLR&apos;s free website publication and peer review.</li>
+                <li>Completely optional and independent from JNLR&apos;s free website publication and peer review.</li>
               </ul>
               <div className="pt-2 flex flex-wrap gap-4 font-medium text-[#0B1F3A]">
                 <button
@@ -754,7 +758,7 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
                     className="w-3.5 h-3.5 accent-[#0B1F3A]"
                   />
                   <span>
-                    Save this Author / Publisher Bio to my KJLR Author Profile for future submissions
+                    Save this Author / Publisher Bio to my JNLR Author Profile for future submissions
                   </span>
                 </label>
               </div>
@@ -851,10 +855,10 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
               </div>
             </fieldset>
 
-            {/* Section 3: Manuscript File Upload (DOC/DOCX) */}
+            {/* Section 3: Manuscript File Upload (PDF / DOC / DOCX) */}
             <fieldset className="space-y-4">
               <legend className="font-serif text-xl text-[#0B1F3A] font-semibold pb-2 border-b border-[#E6E3DA] w-full">
-                3. Manuscript Upload (.DOC / .DOCX)
+                3. Manuscript Upload (.PDF / .DOC / .DOCX)
               </legend>
 
               <div className="pt-2">
@@ -864,17 +868,19 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
                 >
                   <FileUp className="w-6 h-6 text-[#8B6914] mb-2" />
                   <span className="text-sm font-medium text-[#0B1F3A]">
-                    {fileName ? `Selected: ${fileName}` : 'Click to attach anonymized manuscript (.doc or .docx)'}
+                    {fileName
+                      ? `Selected: ${fileName}`
+                      : 'Click to attach anonymized manuscript (.pdf, .doc, or .docx)'}
                   </span>
                   <span className="text-xs text-[#64748B] mt-1">
                     {fileSizeBytes > 0
                       ? `${(fileSizeBytes / 1024).toFixed(1)} KB · Ready for double-blind processing`
-                      : 'Accepted formats: Microsoft Word .doc, .docx (max 25 MB)'}
+                      : 'Accepted formats: PDF (.pdf) or Microsoft Word (.doc, .docx) — max 25 MB'}
                   </span>
                   <input
                     id="ms-file"
                     type="file"
-                    accept=".doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                     onChange={handleFileChange}
                     className="sr-only"
                   />
@@ -930,7 +936,7 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
                   />
                   <span>
                     <strong className="text-[#0B1F3A]">Copyright &amp; Publication Consent:</strong> I
-                    agree to Koko Journal of Legal Research’s Peer Review Policy, Publication Ethics,
+                    agree to JurisNova Law Review’s Peer Review Policy, Publication Ethics,
                     and Copyright Policy, and consent to double-blind peer review and editorial
                     archiving upon acceptance. *
                   </span>
@@ -967,13 +973,14 @@ export function SubmitPaperPage({ onNavigate }: SubmitPaperPageProps) {
               <p className="text-xs text-[#64748B]">
                 {isAuthenticatedAuthor ? (
                   <>
-                    Upon submission, a unique tracking ID (<span className="font-mono">KJLR-YYYY-XXXXXX</span>)
+                    Upon submission, a unique tracking ID (<span className="font-mono">JNLR-YYYY-XXXXXX</span>)
                     and acknowledgement notice will be generated immediately.
                   </>
                 ) : (
                   <>
-                    Sign in with Google or register a free KJLR account to finalize upload and receive
-                    your unique <span className="font-mono">KJLR-YYYY-XXXXXX</span> tracking ID.
+                    Sign in or register a free JNLR Email Author Account to finalize upload and
+                    receive your unique <span className="font-mono">JNLR-YYYY-XXXXXX</span> tracking
+                    ID.
                   </>
                 )}
               </p>

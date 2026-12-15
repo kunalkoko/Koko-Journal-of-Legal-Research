@@ -41,7 +41,7 @@ export function WritingInstructionsSidebar({
           Writing &amp; Formatting Instructions
         </h2>
         <p className="text-xs text-[#64748B] leading-relaxed">
-          Step-by-step structure, length, typography, and citation standards for KJLR submissions.
+          Step-by-step structure, length, typography, and citation standards for JNLR submissions.
         </p>
       </div>
 
@@ -264,7 +264,7 @@ export function WritingInstructionsSidebar({
             </ol>
           </div>
 
-          {/* 03. KJLR Upload & Markdown Formatting */}
+          {/* 03. JNLR Upload & Markdown Formatting */}
           <div className="space-y-2 pt-4 border-t border-[#E6E3DA]">
             <h3 className="font-serif text-sm font-semibold text-[#0B1F3A]">
               03. Formatting Inside the Upload Desk

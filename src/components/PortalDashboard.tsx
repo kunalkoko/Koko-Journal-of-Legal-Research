@@ -18,13 +18,11 @@ import {
   UserPlus,
   XCircle,
 } from 'lucide-react';
-import { BOOTSTRAPPED_ADMIN_EMAIL } from '../firebase/firebase';
-import { useJournal } from '../firebase/journalStore';
+import { useJournal } from '../context/JournalContext';
 import {
   computePublicationStats,
   LEGAL_CATEGORIES,
   MANUSCRIPT_STATUSES,
-  mapFirebaseAuthError,
   parseKeywords,
   validateEditorAccessRequest,
   VISIBILITY_COMPLETION_STATUSES,
@@ -42,6 +40,8 @@ import {
 import type { RoutePage } from './Layout';
 import { AuthorAuthModal, AuthorAuthPanel, EmailVerificationNotice } from './AuthorAuthPanel';
 import { BlogUploadComposer } from './BlogAndNewsPage';
+import { FounderControlPanel } from './FounderControlPanel';
+import { EditorWorkspacePanel } from './EditorWorkspacePanel';
 
 type PortalTab = 'author' | 'reviewer' | 'editorial' | 'admin' | 'visibility-admin';
 
@@ -67,7 +67,6 @@ export function PortalDashboard({
     isAdmin,
     isEditor,
     isReviewer,
-    signIn,
     signOut,
     settings,
     boardMembers,
@@ -86,6 +85,7 @@ export function PortalDashboard({
     subscriberCount,
     saveUserProfile,
     resubmitRevision,
+    downloadManuscriptFile,
     updateManuscriptStatus,
     assignBlindReviewer,
     submitBlindReview,
@@ -163,6 +163,7 @@ export function PortalDashboard({
   const [messageDraft, setMessageDraft] = useState('');
   const [revisionFileName, setRevisionFileName] = useState('');
   const [revisionFileSize, setRevisionFileSize] = useState(0);
+  const [revisionFile, setRevisionFile] = useState<File | null>(null);
   const [revisionText, setRevisionText] = useState('');
 
   // Reviewer evaluation state
@@ -178,8 +179,9 @@ export function PortalDashboard({
   const [publishPagesDraft, setPublishPagesDraft] = useState<Record<string, string>>({});
   const [publishIssueDraft, setPublishIssueDraft] = useState<Record<string, string>>({});
 
-  // Admin sub-tabs (default directly to Pending Approvals for 1-click publishing)
+  // Admin sub-tabs (default directly to Founder Control Panel)
   const [adminSubTab, setAdminSubTab] = useState<
+    | 'founder-control'
     | 'approvals'
     | 'permissions'
     | 'overview'
@@ -191,7 +193,7 @@ export function PortalDashboard({
     | 'content'
     | 'inquiries'
     | 'emails'
-  >('approvals');
+  >('founder-control');
   const [editingPortalBlog, setEditingPortalBlog] = useState<BlogPost | null>(null);
   const [publishingId, setPublishingId] = useState<string>('');
   const [publishError, setPublishError] = useState<string>('');
@@ -252,11 +254,11 @@ export function PortalDashboard({
   const [newPubPages, setNewPubPages] = useState('');
   const [newPubDoi, setNewPubDoi] = useState('');
   const [newPubIssueId, setNewPubIssueId] = useState('');
+  const [newPubPdfFile, setNewPubPdfFile] = useState<File | null>(null);
 
   const [settingsForm, setSettingsForm] = useState<JournalSettings>(settings);
   const [adminToast, setAdminToast] = useState('');
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [portalAuthBusy, setPortalAuthBusy] = useState(false);
   const [portalAuthError, setPortalAuthError] = useState('');
 
   // Visibility Orders Admin dashboard state
@@ -367,7 +369,7 @@ export function PortalDashboard({
         editorialNotes: editorialNoteDraft[ms.id] ?? ms.editorialNotes,
       });
       setLastPublishedPaper({ id: createdPub.id, title: createdPub.title });
-      flashNotice(`Approved! "${ms.title}" is now published live on the KJLR website.`);
+      flashNotice(`Approved! "${ms.title}" is now published live on the JNLR website.`);
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Unable to publish manuscript right now. Please try again.';
@@ -383,7 +385,7 @@ export function PortalDashboard({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `kjlr_backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `jnlr_backup_${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
     flashNotice('Journal database snapshot exported as JSON.');
@@ -392,7 +394,7 @@ export function PortalDashboard({
   if (!authReady) {
     return (
       <div className="max-w-5xl mx-auto px-6 py-20 text-center text-sm text-[#64748B]">
-        Initializing secure KJLR workspace...
+        Initializing secure JNLR workspace...
       </div>
     );
   }
@@ -413,7 +415,7 @@ export function PortalDashboard({
               ? isAdmin
                 ? `Signed in as ${user.email} · Journal Owner (Exclusive Administrator)`
                 : `Signed in as ${user.email} · Active Role: ${effectiveRole.toUpperCase()}`
-              : 'Sign in with Google or register with Email & Password to access your Author Dashboard, track manuscript decisions, or request Editorial Portal permission.'}
+              : 'Sign in or register with your email address to access your personal Author Dashboard, submit manuscripts, track decisions, or request Editorial Portal permission.'}
           </p>
         </div>
 
@@ -437,34 +439,14 @@ export function PortalDashboard({
               </button>
             </>
           ) : (
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                disabled={portalAuthBusy}
-                onClick={async () => {
-                  setPortalAuthError('');
-                  setPortalAuthBusy(true);
-                  try {
-                    await signIn();
-                  } catch (err) {
-                    setPortalAuthError(mapFirebaseAuthError(err));
-                  } finally {
-                    setPortalAuthBusy(false);
-                  }
-                }}
-                className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0B1F3A] text-white text-sm font-medium hover:bg-[#132C50] disabled:opacity-60"
-              >
-                <LogIn className="w-4 h-4" />
-                {portalAuthBusy ? 'Connecting...' : 'Sign In with Google'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setAuthModalOpen(true)}
-                className="px-4 py-2.5 border border-[#0B1F3A] text-[#0B1F3A] text-sm font-medium hover:bg-[#F4F3EE]"
-              >
-                Register / Email Login
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setAuthModalOpen(true)}
+              className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0B1F3A] text-white text-sm font-medium hover:bg-[#132C50]"
+            >
+              <LogIn className="w-4 h-4" />
+              Sign In / Register with Email
+            </button>
           )}
         </div>
       </div>
@@ -493,9 +475,9 @@ export function PortalDashboard({
       ) : (
         <div className="max-w-2xl">
           <AuthorAuthPanel
-            defaultTab="signin"
-            heading="Sign In or Register — KJLR Portal"
-            description="Authenticate with Google or your email & password to view your Author Dashboard, manage your Publisher Bio, track manuscript decisions, or access assigned Editorial & Review desks."
+            defaultTab="otp"
+            heading="Sign In or Register — JNLR Portal"
+            description="Sign in with a 6-digit email verification code or email & password to view your personal Author Dashboard, submit PDF/Word manuscripts, track decisions, or access assigned Editorial & Review desks."
           />
         </div>
       )}
@@ -586,11 +568,13 @@ export function PortalDashboard({
             activeTab === 'editorial' ? 'bg-[#0B1F3A] text-white' : 'text-[#334155] hover:text-[#0B1F3A]'
           }`}
         >
-          {isEditor || isAdmin
-            ? 'Editorial Desk'
-            : hasPendingMyAccessRequest
-              ? 'Editor Access (Pending)'
-              : 'Editor Portal Access'}
+          {isEditor && !isAdmin
+            ? 'Editor Dashboard'
+            : isAdmin
+              ? 'Editorial Desk'
+              : hasPendingMyAccessRequest
+                ? 'Editor Access (Pending)'
+                : 'Apply / Editor Portal'}
         </button>
         {isAdmin && (
           <button
@@ -603,7 +587,7 @@ export function PortalDashboard({
               activeTab === 'admin' ? 'bg-[#0B1F3A] text-white' : 'text-[#334155] hover:text-[#0B1F3A]'
             }`}
           >
-            Journal Administration
+            Founder Control Panel
             {totalOwnerAlerts > 0 ? ` (${totalOwnerAlerts} Pending)` : ''}
           </button>
         )}
@@ -728,7 +712,7 @@ export function PortalDashboard({
                         return (
                           <div className="bg-emerald-50 border border-emerald-300 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div className="text-xs text-emerald-950">
-                              <strong>Approved &amp; Published Live on KJLR Website</strong> ·{' '}
+                              <strong>Approved &amp; Published Live on JNLR Website</strong> ·{' '}
                               {livePub.publicationDate}
                               {livePub.pageRange ? ` · pp. ${livePub.pageRange}` : ''}
                             </div>
@@ -755,15 +739,16 @@ export function PortalDashboard({
                       {ms.status === 'Revision Required' && user && (
                         <div className="bg-[#F4F3EE] border border-[#C5A34E] p-5 space-y-3">
                           <h4 className="font-serif text-base text-[#0B1F3A] font-semibold">
-                            Submit Revised Manuscript
+                            Submit Revised Manuscript (.PDF, .DOC, or .DOCX)
                           </h4>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <input
                               type="file"
-                              accept=".doc,.docx"
+                              accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                               onChange={(e) => {
                                 const f = e.target.files?.[0];
                                 if (f) {
+                                  setRevisionFile(f);
                                   setRevisionFileName(f.name);
                                   setRevisionFileSize(f.size);
                                 }
@@ -786,9 +771,12 @@ export function PortalDashboard({
                                 ms.id,
                                 revisionFileName,
                                 revisionFileSize,
-                                revisionText || ms.manuscriptContentText
+                                revisionText || ms.manuscriptContentText,
+                                revisionFile
                               );
+                              setRevisionFile(null);
                               setRevisionFileName('');
+                              setRevisionFileSize(0);
                               setRevisionText('');
                               flashNotice('Revised manuscript submitted back to Peer Review.');
                             }}
@@ -799,8 +787,8 @@ export function PortalDashboard({
                         </div>
                       )}
 
-                      {/* Correspondence Thread Toggle */}
-                      <div className="pt-2 border-t border-[#E6E3DA] flex items-center justify-between">
+                      {/* Correspondence Thread Toggle & Protected File Download */}
+                      <div className="pt-2 border-t border-[#E6E3DA] flex flex-wrap items-center justify-between gap-3">
                         <button
                           type="button"
                           onClick={() => setSelectedMsId(isExpanded ? '' : ms.id)}
@@ -810,6 +798,22 @@ export function PortalDashboard({
                             ? 'Hide Editorial Correspondence'
                             : `Editorial Correspondence (${msMessages.length})`}
                         </button>
+                        {ms.hasUploadedFile && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              downloadManuscriptFile(ms.id, ms.fileName).catch((err) =>
+                                setPublishError(
+                                  err instanceof Error ? err.message : 'Unable to download file.'
+                                )
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0B1F3A] hover:text-[#8B6914]"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            Download Manuscript ({ms.fileName})
+                          </button>
+                        )}
                       </div>
 
                       {isExpanded && (
@@ -866,7 +870,7 @@ export function PortalDashboard({
                   Research Visibility Assistance Orders (₹399)
                 </h2>
                 <p className="text-xs text-[#64748B] mt-0.5">
-                  Optional third-party platform assistance orders — strictly separate from KJLR peer review.
+                  Optional third-party platform assistance orders — strictly separate from JNLR peer review.
                 </p>
               </div>
               <button
@@ -940,7 +944,7 @@ export function PortalDashboard({
               {!user ? (
                 <div className="space-y-3">
                   <p className="text-sm text-[#64748B]">
-                    Sign in with Google or register an author account to save your Author / Publisher
+                    Sign in or register an author account with your email address to save your Author
                     Bio, institutional affiliation, designation, and research interests for future
                     manuscript submissions.
                   </p>
@@ -949,7 +953,7 @@ export function PortalDashboard({
                     onClick={() => setAuthModalOpen(true)}
                     className="px-4 py-2 bg-[#0B1F3A] text-white text-xs font-medium hover:bg-[#132C50]"
                   >
-                    Sign In with Google or Register
+                    Sign In / Register with Email
                   </button>
                 </div>
               ) : (
@@ -1099,7 +1103,7 @@ export function PortalDashboard({
             <div>
               <strong className="text-[#0B1F3A]">Double-Blind Isolation Active:</strong> Author names,
               email addresses, institutional affiliations, and co-author records are strictly
-              withheld at the Firestore security-rule level. Reviewers receive only anonymized
+              withheld by server-side access control. Reviewers receive only anonymized
               manuscript dossiers, and reviewer identities are never visible to authors.
             </div>
           </div>
@@ -1108,7 +1112,7 @@ export function PortalDashboard({
             <div className="bg-white border border-[#E6E3DA] p-10 text-center space-y-3">
               <h2 className="font-serif text-2xl text-[#0B1F3A]">Reviewer Access Required</h2>
               <p className="text-sm text-[#64748B] max-w-md mx-auto">
-                Only approved peer reviewers appointed by the KJLR Administrator can view assigned
+                Only approved peer reviewers appointed by the JNLR Administrator can view assigned
                 blind review dossiers.
               </p>
               <button
@@ -1270,7 +1274,7 @@ export function PortalDashboard({
                     Owner Approval Required for Editor Access
                   </h2>
                   <p className="text-sm text-[#475569] leading-relaxed">
-                    Access to the KJLR <strong>Editorial Desk</strong> and{' '}
+                    Access to the JNLR <strong>Editorial Desk</strong> and{' '}
                     <strong>Double-Blind Peer Reviewer Desk</strong> is strictly permission-based.
                     Submit a request with your academic or legal credentials — once the Journal
                     Owner reviews and approves your permission, your Editorial workspace unlocks
@@ -1279,16 +1283,33 @@ export function PortalDashboard({
                   <div className="bg-[#F4F3EE] border border-[#E6E3DA] p-4 space-y-2 text-xs text-[#334155]">
                     <p className="font-semibold text-[#0B1F3A]">How Permission Access Works:</p>
                     <ol className="list-decimal pl-4 space-y-1">
-                      <li>Sign in with Google or your registered KJLR email account.</li>
+                      <li>Sign in or register using your JNLR email account.</li>
                       <li>Submit your Editor or Peer Reviewer permission request below.</li>
                       <li>
                         Your request is delivered directly to the Journal Owner&rsquo;s approval
                         queue and email.
                       </li>
                       <li>
-                        Once approved by the Owner, your Editorial Desk unlocks immediately.
+                        Once approved by the Founder, you receive a one-time invitation link to
+                        activate your permission-scoped Editor Dashboard.
                       </li>
                     </ol>
+                  </div>
+                  <div className="pt-2 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('apply-editor')}
+                      className="px-4 py-2 bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#132C50]"
+                    >
+                      Open Full Editorial Application (with CV Upload)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('activate-editor')}
+                      className="px-4 py-2 border border-[#0B1F3A] text-[#0B1F3A] text-xs font-semibold hover:bg-[#0B1F3A] hover:text-white"
+                    >
+                      Activate Approved Invite
+                    </button>
                   </div>
                 </div>
 
@@ -1351,9 +1372,9 @@ export function PortalDashboard({
                       </h3>
                     </div>
                     <p className="text-sm text-[#475569]">
-                      Editorial permissions are tied securely to your verified KJLR account UID.
-                      Sign in with Google or register an Email &amp; Password account to apply for
-                      Editor or Peer Reviewer portal access.
+                      Editorial permissions are tied securely to your verified JNLR account. Sign in
+                      or register using your email address to apply for Editor or Peer Reviewer
+                      portal access.
                     </p>
                     <button
                       type="button"
@@ -1586,6 +1607,8 @@ export function PortalDashboard({
                 )}
               </div>
             </div>
+          ) : !isAdmin ? (
+            <EditorWorkspacePanel />
           ) : (
             <div className="space-y-6">
               <div className="bg-[#F4F3EE] border border-[#E6E3DA] p-4 text-xs text-[#334155]">
@@ -1764,7 +1787,7 @@ export function PortalDashboard({
                           return (
                             <div className="bg-emerald-50 border border-emerald-300 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                               <div className="text-xs text-emerald-950">
-                                <strong>Live on KJLR Website</strong> · Published {livePub.publicationDate}
+                                <strong>Live on JNLR Website</strong> · Published {livePub.publicationDate}
                                 {livePub.pageRange ? ` · pp. ${livePub.pageRange}` : ''}
                                 {livePub.doi ? ` · DOI: ${livePub.doi}` : ''}
                               </div>
@@ -1858,7 +1881,8 @@ export function PortalDashboard({
               <div className="flex flex-wrap gap-2 border-b border-[#E6E3DA] pb-4">
                 {(
                   [
-                    ['approvals', `Pending Approvals (${totalPendingApprovals})`],
+                    ['founder-control', 'Founder Control & Governance'],
+                    ['approvals', `Quick Publish Queue (${totalPendingApprovals})`],
                     [
                       'permissions',
                       `Editor Permissions${pendingPermissionRequests.length > 0 ? ` (${pendingPermissionRequests.length} Pending)` : ` (${editorAccessRequests.length})`}`,
@@ -1871,7 +1895,7 @@ export function PortalDashboard({
                     ['users', 'Authors & Roles'],
                     ['content', 'Settings, ISSN & Founder'],
                     ['inquiries', `Inquiries (${inquiries.length})`],
-                    ['emails', `Email Log (${notifications.length})`],
+                    ['emails', `Author Notifications (${notifications.length})`],
                   ] as const
                 ).map(([key, label]) => (
                   <button
@@ -1882,7 +1906,8 @@ export function PortalDashboard({
                       adminSubTab === key
                         ? 'bg-[#0B1F3A] text-white border-[#0B1F3A]'
                         : (key === 'approvals' && totalPendingApprovals > 0) ||
-                            (key === 'permissions' && pendingPermissionRequests.length > 0)
+                            (key === 'permissions' && pendingPermissionRequests.length > 0) ||
+                            key === 'founder-control'
                           ? 'bg-[#F4F3EE] text-[#0B1F3A] border-[#C5A34E] font-semibold hover:bg-[#ECE9DE]'
                           : 'bg-white text-[#334155] border-[#E6E3DA] hover:bg-[#F4F3EE]'
                     }`}
@@ -1891,6 +1916,9 @@ export function PortalDashboard({
                   </button>
                 ))}
               </div>
+
+              {/* Founder Control & Governance Suite */}
+              {adminSubTab === 'founder-control' && <FounderControlPanel />}
 
               {/* 0. Direct Admin Approval & Live Publication Queue */}
               {adminSubTab === 'approvals' && (
@@ -2062,7 +2090,7 @@ export function PortalDashboard({
                                         ms.id,
                                         'Revision Required',
                                         editorialNoteDraft[ms.id] ||
-                                          'Please revise and resubmit your manuscript per KJLR formatting guidelines.'
+                                          'Please revise and resubmit your manuscript per JNLR formatting guidelines.'
                                       );
                                       flashNotice(`Revision requested for ${ms.trackingId}.`);
                                     } catch (err) {
@@ -2217,15 +2245,15 @@ export function PortalDashboard({
                     <div className="space-y-1">
                       <p className="text-xs uppercase tracking-wider text-[#8B6914] font-semibold flex items-center gap-1.5">
                         <ShieldCheck className="w-4 h-4" />
-                        Owner-Exclusive Access Control ({BOOTSTRAPPED_ADMIN_EMAIL})
+                        Owner-Exclusive Access Control (Server Verified)
                       </p>
                       <h3 className="font-serif text-xl text-[#0B1F3A] font-semibold">
                         Editor &amp; Reviewer Portal Permission Requests ({pendingPermissionRequests.length} Pending)
                       </h3>
                       <p className="text-xs text-[#475569] leading-relaxed max-w-3xl">
-                        Administrator authority is locked exclusively to your Owner account and
-                        cannot be granted to anyone else. Here you can approve, decline, or
-                        instantly revoke <strong>Editorial Desk</strong> and{' '}
+                        Administrator authority is locked exclusively to your verified Owner account
+                        on the server and cannot be granted to anyone else. Here you can approve,
+                        decline, or instantly revoke <strong>Editorial Desk</strong> and{' '}
                         <strong>Peer Reviewer</strong> portal permissions.
                       </p>
                     </div>
@@ -2238,8 +2266,7 @@ export function PortalDashboard({
                       </p>
                       <p className="text-xs text-[#64748B]">
                         When a registered user applies for Editorial Desk or Peer Reviewer access,
-                        their request will appear here in real time and notify{' '}
-                        <span className="font-mono">{BOOTSTRAPPED_ADMIN_EMAIL}</span>.
+                        their request will appear here and notify the editorial office email.
                       </p>
                     </div>
                   ) : (
@@ -2300,7 +2327,7 @@ export function PortalDashboard({
                                   [req.id]: e.target.value,
                                 }))
                               }
-                              placeholder="Optional note to applicant (e.g., Welcome to the KJLR Editorial Desk)..."
+                              placeholder="Optional note to applicant (e.g., Welcome to the JNLR Editorial Desk)..."
                               className="w-full px-3 py-2 border border-[#D9D5C9] text-xs"
                             />
                             <div className="flex flex-wrap items-center gap-3">
@@ -2636,27 +2663,31 @@ export function PortalDashboard({
                       setPublishError('');
                       const chosenIssue = issues.find((i) => i.id === newPubIssueId);
                       try {
-                        const created = await createPublication({
-                          title: newPubTitle,
-                          publicationType: newPubType,
-                          authors: parseKeywords(newPubAuthors),
-                          affiliations: parseKeywords(newPubAffiliations),
-                          authorBio: newPubAuthorBio.trim().slice(0, 2000),
-                          abstract: newPubAbstract,
-                          keywords: parseKeywords(newPubKeywords),
-                          category: newPubCategory,
-                          issueId: chosenIssue?.id || '',
-                          volume: chosenIssue?.volume || (newPubType === 'research_paper' ? 1 : 0),
-                          issueNumber: chosenIssue?.issueNumber || (newPubType === 'research_paper' ? 1 : 0),
-                          pageRange: newPubPages,
-                          publicationDate: new Date().toLocaleDateString('en-GB', {
-                            month: 'long',
-                            year: 'numeric',
-                          }),
-                          doi: newPubDoi,
-                          bodyText: newPubBody,
-                          manuscriptId: '',
-                        });
+                        const created = await createPublication(
+                          {
+                            title: newPubTitle,
+                            publicationType: newPubType,
+                            authors: parseKeywords(newPubAuthors),
+                            affiliations: parseKeywords(newPubAffiliations),
+                            authorBio: newPubAuthorBio.trim().slice(0, 2000),
+                            abstract: newPubAbstract,
+                            keywords: parseKeywords(newPubKeywords),
+                            category: newPubCategory,
+                            issueId: chosenIssue?.id || '',
+                            volume: chosenIssue?.volume || (newPubType === 'research_paper' ? 1 : 0),
+                            issueNumber:
+                              chosenIssue?.issueNumber || (newPubType === 'research_paper' ? 1 : 0),
+                            pageRange: newPubPages,
+                            publicationDate: new Date().toLocaleDateString('en-GB', {
+                              month: 'long',
+                              year: 'numeric',
+                            }),
+                            doi: newPubDoi,
+                            bodyText: newPubBody,
+                            manuscriptId: '',
+                          },
+                          newPubPdfFile
+                        );
                         setNewPubTitle('');
                         setNewPubAuthors('');
                         setNewPubAffiliations('');
@@ -2666,8 +2697,9 @@ export function PortalDashboard({
                         setNewPubBody('');
                         setNewPubPages('');
                         setNewPubDoi('');
+                        setNewPubPdfFile(null);
                         setLastPublishedPaper({ id: created.id, title: created.title });
-                        flashNotice('Formal publication added live to the KJLR website.');
+                        flashNotice('Formal publication added live to the JNLR website.');
                       } catch (err) {
                         setPublishError(
                           err instanceof Error ? err.message : 'Unable to add publication right now.'
@@ -2778,6 +2810,22 @@ export function PortalDashboard({
                       className="w-full px-3 py-2 border border-[#D9D5C9] text-xs"
                       required
                     />
+                    <div className="bg-[#FBFBF9] border border-[#D9D5C9] p-3 space-y-1">
+                      <label className="block text-[11px] font-semibold text-[#0B1F3A]">
+                        Attach Publisher PDF File (Optional — Download option will serve this actual PDF)
+                      </label>
+                      <input
+                        type="file"
+                        accept=".pdf,application/pdf"
+                        onChange={(e) => setNewPubPdfFile(e.target.files?.[0] || null)}
+                        className="text-xs w-full"
+                      />
+                      {newPubPdfFile && (
+                        <p className="text-[11px] font-mono text-[#8B6914]">
+                          Selected PDF: {newPubPdfFile.name}
+                        </p>
+                      )}
+                    </div>
                     <button
                       type="submit"
                       className="px-5 py-2.5 bg-[#0B1F3A] text-white text-xs font-medium"
@@ -3061,7 +3109,7 @@ export function PortalDashboard({
                       </h3>
                     </div>
                     <span className="text-[11px] font-mono text-[#8B6914] bg-[#F4F3EE] border border-[#C5A34E] px-2.5 py-1">
-                      Admin Role Locked to Owner Only ({BOOTSTRAPPED_ADMIN_EMAIL})
+                      Owner / Super Admin Role Locked Server-Side
                     </span>
                   </div>
                   <div className="overflow-x-auto">
@@ -3077,8 +3125,7 @@ export function PortalDashboard({
                       </thead>
                       <tbody className="divide-y divide-[#E6E3DA]">
                         {usersList.map((u) => {
-                          const isOwnerRow =
-                            u.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+                          const isOwnerRow = u.role === 'owner';
                           const assignableRole: 'author' | 'reviewer' | 'editor' =
                             u.role === 'editor' || u.role === 'reviewer' ? u.role : 'author';
                           return (
@@ -3221,7 +3268,7 @@ export function PortalDashboard({
                         Payment Options Configuration (Optional External Platform Service — ₹399)
                       </h4>
                       <p className="text-xs text-[#64748B] mt-0.5">
-                        KJLR website publication remains free (₹0). Enter your official UPI ID below
+                        JNLR website publication remains free (₹0). Enter your official UPI ID below
                         to activate live scannable UPI QR codes and direct UPI app links on the
                         payment checkout step.
                       </p>
@@ -3390,7 +3437,7 @@ export function PortalDashboard({
                   <p className="text-xs text-[#475569] max-w-2xl">
                     Verify ₹399 payment references, review uploaded PDF manuscript metadata and
                     abstracts, record platform links (SSRN, Academia.edu, Google Scholar readiness),
-                    and dispatch status updates to authors. Completely separate from KJLR peer review.
+                    and dispatch status updates to authors. Completely separate from JNLR peer review.
                   </p>
                 </div>
                 <button
@@ -3702,8 +3749,8 @@ export function PortalDashboard({
       <AuthorAuthModal
         open={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
-        heading="Sign In or Register — KJLR Account"
-        description="Sign in with Google or create an author account with email and your publisher bio to track submissions and manage your profile."
+        heading="Sign In or Register — JNLR Account"
+        description="Sign in with a 6-digit email verification code or register with email & password to track submissions and manage your author profile."
       />
     </div>
   );

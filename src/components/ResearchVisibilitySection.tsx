@@ -19,7 +19,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { ASSETS, DEFAULT_PAYMENT_UPI_ID } from '../data/journalContent';
-import { useJournal } from '../firebase/journalStore';
+import { useJournal } from '../context/JournalContext';
 import {
   ACADEMIC_VISIBILITY_PLATFORMS,
   buildUpiPaymentUri,
@@ -202,7 +202,7 @@ export function ResearchVisibilityShowcase({
             <div className="space-y-2.5">
               <div className="flex items-baseline justify-between gap-4 border-b border-[#E6E3DA] pb-3">
                 <p className="text-xs uppercase tracking-widest text-[#8B6914] font-semibold">
-                  KJLR Website Publication
+                  JNLR Website Publication
                 </p>
                 <span className="font-serif text-2xl font-semibold text-[#0B1F3A] tabular-nums">
                   FREE <span className="text-sm font-sans font-normal text-[#64748B]">(₹0)</span>
@@ -210,9 +210,9 @@ export function ResearchVisibilityShowcase({
               </div>
               <p className="text-sm text-[#334155] leading-relaxed">
                 Submitting your manuscript and publishing directly on the{' '}
-                <strong className="text-[#0B1F3A]">Koko Journal of Legal Research website</strong>{' '}
+                <strong className="text-[#0B1F3A]">JurisNova Law Review (JNLR) website</strong>{' '}
                 is <strong className="text-[#0B1F3A]">100% Free</strong>. Includes double-blind
-                peer review, official KJLR website publication, downloadable PDF, and OSCOLA /
+                peer review, official JNLR website publication, downloadable PDF, and OSCOLA /
                 Bluebook / APA citations at zero cost.
               </p>
             </div>
@@ -223,7 +223,7 @@ export function ResearchVisibilityShowcase({
                   onClick={onSubmitFree}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B1F3A] hover:text-[#8B6914] underline underline-offset-4"
                 >
-                  Submit Paper to KJLR Website (Free)
+                  Submit Paper to JNLR Website (Free)
                   <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               </div>
@@ -247,7 +247,7 @@ export function ResearchVisibilityShowcase({
                   SSRN – Elsevier, Academia.edu &amp; Google Scholar readiness
                 </strong>
                 ) is an <strong className="text-[#0B1F3A]">optional paid service</strong> by Koko
-                Legal Publications — completely separate from free KJLR website publication and peer
+                Legal Publications — completely separate from free JNLR website publication and peer
                 review.
               </p>
             </div>
@@ -410,7 +410,7 @@ export function ResearchVisibilityShowcase({
                 <strong className="text-[#0B1F3A] uppercase tracking-wider text-[11px]">
                   Important:{' '}
                 </strong>
-                Google Scholar indexing is automated and controlled by Google&apos;s systems. KJLR
+                Google Scholar indexing is automated and controlled by Google&apos;s systems. JNLR
                 cannot directly submit papers for guaranteed inclusion, guarantee indexing or sell
                 Google Scholar listings.
               </div>
@@ -441,7 +441,7 @@ export function ResearchVisibilityShowcase({
                     RESEARCH VISIBILITY ASSISTANCE
                   </p>
                   <p className="text-xs text-[#CBD5E1]">
-                    External Academic Platforms Support · KJLR Website Publication Remains Free (₹0)
+                    External Academic Platforms Support · JNLR Website Publication Remains Free (₹0)
                   </p>
                 </div>
                 <div className="sm:text-right shrink-0">
@@ -503,13 +503,13 @@ export function ResearchVisibilityShowcase({
               <ul className="space-y-2 text-xs text-[#475569] leading-relaxed">
                 <li>
                   <strong className="text-[#0B1F3A]">Free Website Publication:</strong> Publishing
-                  accepted papers directly on the KJLR website is completely free (₹0). Only
+                  accepted papers directly on the JNLR website is completely free (₹0). Only
                   optional external platform visibility assistance carries the ₹
                   {RESEARCH_VISIBILITY_FEE_INR} service charge.
                 </li>
                 <li>
-                  <strong className="text-[#0B1F3A]">No Official Affiliation:</strong> Koko Journal
-                  of Legal Research (KJLR) and Koko Legal Publications have no official partnership,
+                  <strong className="text-[#0B1F3A]">No Official Affiliation:</strong> JurisNova Law
+                  Review (JNLR) and Koko Legal Publications have no official partnership,
                   affiliation, endorsement, or authorised representation with Elsevier, SSRN,
                   Academia.edu, or Google.
                 </li>
@@ -567,6 +567,7 @@ export function VisibilityOrderCheckout({
   const [abstract, setAbstract] = useState(initialValues?.abstract || '');
   const [pdfFileName, setPdfFileName] = useState('');
   const [pdfFileSizeBytes, setPdfFileSizeBytes] = useState(0);
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [preferredPlatforms, setPreferredPlatforms] = useState<AcademicVisibilityPlatform[]>([
     ...ACADEMIC_VISIBILITY_PLATFORMS,
   ]);
@@ -589,7 +590,7 @@ export function VisibilityOrderCheckout({
     ackEmail: EmailNotification;
     savedToCloud: boolean;
   } | null>(null);
-  const isAuthenticatedAndVerified = Boolean(user && user.emailVerified);
+  const isAuthenticatedAndVerified = Boolean(user);
 
   const beneficiaryName = settings.paymentBeneficiaryName?.trim() || 'Kunal · Koko Legal Publications';
   const configuredUpiId = settings.paymentUpiId?.trim() || DEFAULT_PAYMENT_UPI_ID;
@@ -603,7 +604,7 @@ export function VisibilityOrderCheckout({
         upiId: configuredUpiId,
         payeeName: beneficiaryName,
         amountInr: RESEARCH_VISIBILITY_FEE_INR,
-        transactionNote: `KJLR Visibility - ${paperTitle.slice(0, 35) || 'Paper'}`,
+        transactionNote: `JNLR Visibility - ${paperTitle.slice(0, 35) || 'Paper'}`,
       }),
     [configuredUpiId, beneficiaryName, paperTitle]
   );
@@ -671,17 +672,20 @@ export function VisibilityOrderCheckout({
     if (!file) {
       setPdfFileName('');
       setPdfFileSizeBytes(0);
+      setPdfFile(null);
       return;
     }
     if (!isAcceptedPdfFilename(file.name)) {
       setPdfFileName('');
       setPdfFileSizeBytes(0);
+      setPdfFile(null);
       setErrors((prev) => ({
         ...prev,
         pdfFileName: 'Only PDF (.pdf) files are accepted for Research Visibility Assistance.',
       }));
       return;
     }
+    setPdfFile(file);
     setPdfFileName(file.name);
     setPdfFileSizeBytes(file.size);
     setErrors((prev) => {
@@ -750,19 +754,22 @@ export function VisibilityOrderCheckout({
     setErrors({});
     setSubmitting(true);
     try {
-      const res = await submitVisibilityOrder({
-        authorName,
-        authorEmail,
-        contactNumber,
-        paperTitle,
-        abstract,
-        pdfFileName,
-        pdfFileSizeBytes,
-        preferredPlatforms,
-        authorConsent,
-        paymentConfirmed,
-        paymentReference: formattedPaymentRef,
-      });
+      const res = await submitVisibilityOrder(
+        {
+          authorName,
+          authorEmail,
+          contactNumber,
+          paperTitle,
+          abstract,
+          pdfFileName,
+          pdfFileSizeBytes,
+          preferredPlatforms,
+          authorConsent,
+          paymentConfirmed,
+          paymentReference: formattedPaymentRef,
+        },
+        pdfFile
+      );
       setSubmittedResult(res);
       orderSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } finally {
@@ -777,6 +784,7 @@ export function VisibilityOrderCheckout({
     setAbstract('');
     setPdfFileName('');
     setPdfFileSizeBytes(0);
+    setPdfFile(null);
     setPreferredPlatforms([...ACADEMIC_VISIBILITY_PLATFORMS]);
     setAuthorConsent(false);
     setPaymentMethod('UPI QR Code');
@@ -954,7 +962,7 @@ export function VisibilityOrderCheckout({
                 <p>
                   Record Status:{' '}
                   {submittedResult.savedToCloud
-                    ? 'Persisted to KJLR Support Desk Queue'
+                    ? 'Persisted to JNLR Support Desk Queue'
                     : 'Recorded in Local Session'}
                 </p>
               </div>
@@ -995,7 +1003,7 @@ export function VisibilityOrderCheckout({
                   Request Research Visibility Assistance
                 </h2>
                 <p className="text-sm text-[#475569]">
-                  Remember: Publishing directly on the KJLR website is <strong>free (₹0)</strong>.
+                  Remember: Publishing directly on the JNLR website is <strong>free (₹0)</strong>.
                   Complete this order only for optional external academic platform assistance.
                 </p>
               </div>
@@ -1046,8 +1054,8 @@ export function VisibilityOrderCheckout({
                 {!isAuthenticatedAndVerified && (
                   <AuthorAuthPanel
                     compact
-                    heading="Sign In with Google or Register to Upload Manuscript PDF"
-                    description="Sign in with Google or register a free KJLR Author Account so your ₹399 external platform order, receipt, and platform links remain accessible in your Author Portal."
+                    heading="Sign In or Register with Email to Upload Manuscript PDF"
+                    description="Sign in with a 6-digit email verification code or register a free JNLR Author Account so your ₹399 external platform order, receipt, and platform links remain accessible in your Author Portal."
                     initialName={authorName}
                     initialEmail={authorEmail}
                   />
@@ -1273,7 +1281,7 @@ export function VisibilityOrderCheckout({
                       academic platforms. I grant explicit permission to Koko Legal Publications to
                       prepare metadata and assist with eligible submissions/uploads, and I
                       acknowledge that third-party acceptance or indexing is never guaranteed and
-                      remains separate from KJLR&apos;s free website publication and peer-review
+                      remains separate from JNLR&apos;s free website publication and peer-review
                       process.
                     </span>
                   </label>
@@ -1778,8 +1786,8 @@ export function VisibilityOrderCheckout({
         onClose={() => setAuthModalOpen(false)}
         initialName={authorName}
         initialEmail={authorEmail}
-        heading="Sign In with Google or Register to Upload PDF"
-        description="Your paper details are preserved. Sign in with Google or register a free KJLR account to continue to ₹399 payment options."
+        heading="Sign In or Register with Email to Upload PDF"
+        description="Your paper details are preserved. Sign in with your email address or register a free JNLR Author Account to continue to ₹399 payment options."
       />
     </section>
   );
@@ -1809,7 +1817,7 @@ export function ResearchVisibilityPage({
             Research Visibility &amp; Academic Platform Assistance
           </h1>
           <p className="text-sm sm:text-base text-[#CBD5E1] max-w-2xl leading-relaxed">
-            Publishing directly on the KJLR website is 100% free (₹0). For authors who also want
+            Publishing directly on the JurisNova Law Review (JNLR) website is 100% free (₹0). For authors who also want
             external academic platform assistance across SSRN – Elsevier, Academia.edu, and Google
             Scholar discoverability readiness, optional paid support is available at ₹
             {RESEARCH_VISIBILITY_FEE_INR} / Paper.

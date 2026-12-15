@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { ArrowRight, Download, Search, X } from 'lucide-react';
-import { useJournal } from '../firebase/journalStore';
+import { useJournal } from '../context/JournalContext';
 import { POLICY_PAGES } from '../data/journalContent';
 import {
   LEGAL_CATEGORIES,
@@ -8,7 +8,6 @@ import {
   type SearchResultItem,
   type SearchScope,
 } from '../utils/journalLogic';
-import { downloadPublicationPdf } from '../utils/pdfExport';
 import type { RoutePage } from './Layout';
 
 interface SearchPageProps {
@@ -80,6 +79,7 @@ export function SearchPage({ initialQuery = '', onNavigate, onQuerySync }: Searc
     allIssuesIncludingDemo,
     boardMembers,
     settings,
+    downloadPublishedPaperFile,
   } = useJournal();
 
   const [query, setQuery] = useState(initialQuery);
@@ -173,10 +173,10 @@ export function SearchPage({ initialQuery = '', onNavigate, onQuerySync }: Searc
           Journal Catalog &amp; Discovery
         </p>
         <h1 className="font-serif text-3xl sm:text-4xl text-[#0B1F3A] font-semibold">
-          Search Koko Journal of Legal Research
+          Search JurisNova Law Review (JNLR)
         </h1>
         <p className="text-sm text-[#475569] leading-relaxed">
-          Search across peer-reviewed research papers, legal articles, journal issues, all sixteen
+          Search across peer-reviewed research papers, legal articles, journal issues, all fifteen
           legal disciplines, editorial policies, and governance profiles.
         </p>
       </div>
@@ -184,12 +184,12 @@ export function SearchPage({ initialQuery = '', onNavigate, onQuerySync }: Searc
       {/* Primary Search Form */}
       <form
         role="search"
-        aria-label="Search Koko Journal of Legal Research"
+        aria-label="Search JurisNova Law Review"
         onSubmit={handleFormSubmit}
         className="grid grid-cols-1 lg:grid-cols-12 gap-3 mb-8"
       >
         <div className="lg:col-span-7 relative">
-          <label htmlFor="kjlr-global-search-input" className="sr-only">
+          <label htmlFor="jnlr-global-search-input" className="sr-only">
             Search papers, authors, categories, issues, or policies
           </label>
           <Search
@@ -198,7 +198,7 @@ export function SearchPage({ initialQuery = '', onNavigate, onQuerySync }: Searc
           />
           <input
             ref={inputRef}
-            id="kjlr-global-search-input"
+            id="jnlr-global-search-input"
             type="search"
             value={query}
             onChange={(e) => handleQueryChange(e.target.value)}
@@ -223,11 +223,11 @@ export function SearchPage({ initialQuery = '', onNavigate, onQuerySync }: Searc
         </div>
 
         <div className="lg:col-span-3">
-          <label htmlFor="kjlr-search-category-filter" className="sr-only">
+          <label htmlFor="jnlr-search-category-filter" className="sr-only">
             Filter results by legal research category
           </label>
           <select
-            id="kjlr-search-category-filter"
+            id="jnlr-search-category-filter"
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
             className="w-full px-3.5 py-3 bg-white border border-[#D9D5C9] text-sm text-[#0F1B2D] focus:outline-none focus:border-[#0B1F3A]"
@@ -380,7 +380,7 @@ export function SearchPage({ initialQuery = '', onNavigate, onQuerySync }: Searc
                     {item.publication && (
                       <button
                         type="button"
-                        onClick={() => downloadPublicationPdf(item.publication!, settings.issn)}
+                        onClick={() => downloadPublishedPaperFile(item.publication!)}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#0B1F3A] text-xs font-medium text-[#0B1F3A] hover:bg-[#0B1F3A] hover:text-white transition-colors"
                       >
                         <Download className="w-3.5 h-3.5" />

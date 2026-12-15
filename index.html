@@ -3,29 +3,116 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" type="image/svg+xml" href="./kjlr-logo.svg" />
-    <title>Koko Journal of Legal Research (KJLR) — Advancing Legal Research, Knowledge and Justice</title>
+    <title>JurisNova Law Review (JNLR) — Advancing Law. Shaping Tomorrow.</title>
     <meta
       name="description"
-      content="Koko Journal of Legal Research (KJLR) is an independent academic legal research journal published by Koko Legal Publications, founded by Kunal Koko."
+      content="JurisNova Law Review (JNLR) is an independent academic legal research journal published by Koko Legal Publications (Founder & Publisher: Kunal Koko), dedicated to legal research, jurisprudence, and contemporary legal developments."
     />
-    <meta property="og:title" content="Koko Journal of Legal Research (KJLR)" />
+    <meta
+      name="keywords"
+      content="JurisNova Law Review, JNLR, Legal Research Journal, Academic Law Journal, Legal Research Papers, Indian Legal Scholarship, International Legal Research, Koko Legal Publications, Kunal Koko"
+    />
+    <meta name="author" content="Kunal Koko — Koko Legal Publications" />
+    <meta name="robots" content="index, follow" />
+    <meta name="theme-color" content="#06101F" />
+    <!-- Dynamic canonical URL & article citation metadata are managed per-route by src/utils/seo.ts -->
+
+    <!-- Open Graph / Social Sharing -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="JurisNova Law Review (JNLR)" />
+    <meta property="og:title" content="JurisNova Law Review (JNLR) — Advancing Law. Shaping Tomorrow." />
     <meta
       property="og:description"
-      content="Advancing Legal Research, Knowledge and Justice. Independent academic legal research publishing platform by Koko Legal Publications."
+      content="An independent academic platform published by Koko Legal Publications dedicated to promoting legal research, critical thinking, and scholarly contributions from the legal community."
     />
-    <meta property="og:type" content="website" />
+    <meta property="og:image" content="./assets/images/jurisnova_hero_hall.jpg" />
+
+    <!-- Twitter / X Social Card -->
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="JurisNova Law Review (JNLR) — Advancing Law. Shaping Tomorrow." />
+    <meta
+      name="twitter:description"
+      content="Independent Academic Legal Research Journal published by Koko Legal Publications. Founder & Publisher: Kunal Koko."
+    />
+    <meta name="twitter:image" content="./assets/images/jurisnova_hero_hall.jpg" />
+
+    <link rel="icon" type="image/svg+xml" href="./jnlr-logo.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,400;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,400;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+
+    <!-- Structured Data: Periodical (Schema.org) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "Periodical",
+        "name": "JurisNova Law Review",
+        "alternateName": ["JNLR", "JurisNova"],
+        "slogan": "Advancing Law. Shaping Tomorrow.",
+        "description": "An independent academic legal research journal dedicated to legal scholarship, jurisprudence, and contemporary legal developments.",
+        "inLanguage": "en",
+        "publisher": {
+          "@type": "Organization",
+          "name": "Koko Legal Publications",
+          "founder": {
+            "@type": "Person",
+            "name": "Kunal Koko"
+          }
+        }
+      }
+    </script>
   </head>
-  <body class="bg-[#FBFBF9] text-[#0F1B2D] antialiased selection:bg-[#0B1F3A] selection:text-[#FBFBF9]">
-    <div id="root"></div>
-    <script type="module" src="./src/main.tsx"></script>
+  <body class="bg-[#FAF9F5] text-[#0E1A2B] antialiased">
+    <div id="root">
+      <!-- Instant pre-mount JurisNova loading screen (replaced automatically when React mounts) -->
+      <div
+        style="
+          min-height: 100vh;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          background: linear-gradient(155deg, #050d1a 0%, #09182e 55%, #0f2444 100%);
+          color: #ffffff;
+          font-family: 'Playfair Display', Georgia, serif;
+          padding: 24px;
+          text-align: center;
+        "
+      >
+        <img
+          src="./jnlr-logo.svg"
+          alt="JurisNova Law Review"
+          width="74"
+          height="74"
+          style="margin-bottom: 18px"
+        />
+        <div
+          style="
+            font-size: 24px;
+            font-weight: 600;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            margin-bottom: 8px;
+          "
+        >
+          JurisNova Law Review
+        </div>
+        <div
+          style="
+            font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+            font-size: 11px;
+            letter-spacing: 0.24em;
+            text-transform: uppercase;
+            color: #e2c77e;
+          "
+        >
+          Advancing Law. Shaping Tomorrow.
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

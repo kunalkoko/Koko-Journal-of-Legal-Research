@@ -202,7 +202,7 @@ export function parseManuscriptBlocks(bodyText: string): ManuscriptBlock[] {
  * Formats a concise, collision-free running header string for Pages 2..N.
  */
 export function buildRunningHeaderText(paper: Publication, maxChars = 64): string {
-  const firstAuthor = normalizePdfText(paper.authors[0] || 'KJLR Contributor').trim();
+  const firstAuthor = normalizePdfText(paper.authors[0] || 'JNLR Contributor').trim();
   const shortAuthor =
     paper.authors.length > 1 ? `${firstAuthor} et al.` : firstAuthor;
   const cleanTitle = normalizePdfText(paper.title).trim();
@@ -222,7 +222,7 @@ export function sanitizePdfFilename(paper: Publication): string {
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_|_$/g, '')
     .slice(0, 48);
-  return `KJLR_${volTag}${safeSlug || 'paper'}.pdf`;
+  return `JNLR_${volTag}${safeSlug || 'paper'}.pdf`;
 }
 
 /**
@@ -234,68 +234,59 @@ function extractPublicationYear(publicationDate: string): string {
 }
 
 /**
- * Draws the official Koko Journal of Legal Research (KJLR) vector institutional crest
- * matching JournalLogo.tsx: navy ground, double antique-gold engraved borders,
- * scales of justice, horizontal divider, and bold serif "KJLR" monogram.
+ * Draws the official JurisNova Law Review (JNLR) vector institutional crest
+ * matching JournalLogo.tsx: deep midnight navy ground, double antique-gold engraved borders,
+ * minimalist geometric scales of justice, horizontal divider, and bold serif "JN" monogram.
  */
-function drawKjlrCrest(doc: jsPDF, x: number, y: number, size: number): void {
+function drawJnlrCrest(doc: jsPDF, x: number, y: number, size: number): void {
   const s = size / 64;
   const px = (vx: number) => x + vx * s;
   const py = (vy: number) => y + vy * s;
 
-  // Deep Navy crest field with antique gold outer border
-  doc.setFillColor(11, 31, 58);
-  doc.setDrawColor(197, 163, 78);
+  // Deep Midnight Navy crest field with antique metallic gold outer border
+  doc.setFillColor(6, 16, 31);
+  doc.setDrawColor(200, 162, 74);
   doc.setLineWidth(1.5 * s);
   doc.roundedRect(px(2), py(2), 60 * s, 60 * s, 2 * s, 2 * s, 'FD');
 
   // Inner engraved gold hairline frame
-  doc.setDrawColor(197, 163, 78);
+  doc.setDrawColor(200, 162, 74);
   doc.setLineWidth(0.75 * s);
   doc.rect(px(6), py(6), 52 * s, 52 * s, 'S');
 
-  // Scales of Justice
-  doc.setDrawColor(216, 185, 102);
-  doc.setFillColor(228, 201, 126);
-  doc.setLineWidth(1.15 * s);
-
-  // Finial dot
-  doc.circle(px(32), py(12), 1.4 * s, 'F');
-  // Central vertical pillar
-  doc.line(px(32), py(13.4), px(32), py(25.5));
-  // Balance beam
-  doc.line(px(21.5), py(16), px(42.5), py(16));
-  // Pedestal base
-  doc.line(px(27.5), py(25.5), px(36.5), py(25.5));
-
-  // Left pan cords & dish
-  doc.setLineWidth(0.85 * s);
-  doc.line(px(21.5), py(16), px(18.5), py(21.8));
-  doc.line(px(21.5), py(16), px(24.5), py(21.8));
-  doc.line(px(18.2), py(21.8), px(24.8), py(21.8));
-  doc.line(px(19.2), py(22.8), px(23.8), py(22.8));
-
-  // Right pan cords & dish
-  doc.line(px(42.5), py(16), px(39.5), py(21.8));
-  doc.line(px(42.5), py(16), px(45.5), py(21.8));
-  doc.line(px(39.2), py(21.8), px(45.8), py(21.8));
-  doc.line(px(40.2), py(22.8), px(44.8), py(22.8));
-
-  // Hairline mid-divider
-  doc.setDrawColor(197, 163, 78);
-  doc.setLineWidth(0.65 * s);
-  doc.line(px(12), py(30), px(52), py(30));
-
-  // Serif Monogram: KJLR
-  doc.setFont('times', 'bold');
-  doc.setFontSize(14.5 * s);
-  doc.setTextColor(251, 251, 249);
-  doc.text('KJLR', px(32), py(45.2), { align: 'center' });
-
-  // Gold base accent rule
-  doc.setDrawColor(216, 185, 102);
+  // Minimalist Geometric Scales of Justice
+  doc.setDrawColor(226, 199, 126);
+  doc.setFillColor(226, 199, 126);
   doc.setLineWidth(1.1 * s);
-  doc.line(px(18), py(51.5), px(46), py(51.5));
+
+  doc.circle(px(32), py(12), 1.3 * s, 'F');
+  doc.line(px(32), py(13.2), px(32), py(20.5));
+  doc.line(px(19), py(15.5), px(45), py(15.5));
+
+  doc.setLineWidth(0.8 * s);
+  doc.line(px(19), py(15.5), px(16.2), py(20.5));
+  doc.line(px(19), py(15.5), px(21.8), py(20.5));
+  doc.line(px(16.2), py(20.5), px(21.8), py(20.5));
+
+  doc.line(px(45), py(15.5), px(42.2), py(20.5));
+  doc.line(px(45), py(15.5), px(47.8), py(20.5));
+  doc.line(px(42.2), py(20.5), px(47.8), py(20.5));
+
+  // Serif Monogram: JN
+  doc.setFont('times', 'bold');
+  doc.setFontSize(22 * s);
+  doc.setTextColor(255, 255, 255);
+  doc.text('JN', px(32), py(42.5), { align: 'center' });
+
+  // Gold base accent rule & caption
+  doc.setDrawColor(200, 162, 74);
+  doc.setLineWidth(0.9 * s);
+  doc.line(px(15), py(47.5), px(49), py(47.5));
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(5.4 * s);
+  doc.setTextColor(226, 199, 126);
+  doc.text('LAW REVIEW', px(32), py(54.2), { align: 'center' });
 }
 
 /**
@@ -409,10 +400,10 @@ export function buildPublicationPdf(paper: Publication, issnDisplay: string): js
   // Embed standard PDF document properties (for Acrobat, Zotero, Mendeley, Chrome PDF Viewer)
   doc.setProperties({
     title: cleanTitle,
-    subject: `${cleanCategory} — Koko Journal of Legal Research (KJLR)`,
+    subject: `${cleanCategory} — JurisNova Law Review (JNLR)`,
     author: cleanAuthors.join('; '),
     keywords: cleanKeywords.join(', '),
-    creator: 'Koko Journal of Legal Research (KJLR) · Koko Legal Publications',
+    creator: 'JurisNova Law Review (JNLR) · Koko Legal Publications',
   });
 
   let cursorY = 0;
@@ -431,28 +422,28 @@ export function buildPublicationPdf(paper: Publication, issnDisplay: string): js
   // =========================================================================
   // 1. PAGE 1 INSTITUTIONAL JOURNAL MASTHEAD
   // =========================================================================
-  // Full-bleed navy crown + antique gold rule
-  doc.setFillColor(11, 31, 58);
+  // Full-bleed midnight navy crown + metallic gold rule
+  doc.setFillColor(6, 16, 31);
   doc.rect(0, 0, pageWidth, 6, 'F');
-  doc.setFillColor(197, 163, 78);
+  doc.setFillColor(200, 162, 74);
   doc.rect(0, 6, pageWidth, 1.5, 'F');
 
   const mastheadTop = 22;
   const crestSize = 42;
-  drawKjlrCrest(doc, MARGIN_X, mastheadTop, crestSize);
+  drawJnlrCrest(doc, MARGIN_X, mastheadTop, crestSize);
 
   // Journal Title & Imprint (Center-Left)
   const mastTextX = MARGIN_X + crestSize + 12;
   doc.setFont('times', 'bold');
-  doc.setFontSize(12);
-  doc.setTextColor(11, 31, 58);
-  doc.text('KOKO JOURNAL OF LEGAL RESEARCH (KJLR)', mastTextX, mastheadTop + 13);
+  doc.setFontSize(12.5);
+  doc.setTextColor(6, 16, 31);
+  doc.text('JURISNOVA LAW REVIEW (JNLR)', mastTextX, mastheadTop + 13);
 
   doc.setFont('times', 'italic');
   doc.setFontSize(8.8);
-  doc.setTextColor(71, 85, 105);
+  doc.setTextColor(139, 105, 20);
   doc.text(
-    'An Independent, Double-Blind Peer-Reviewed Academic Law Journal',
+    'Advancing Law. Shaping Tomorrow.  ·  Independent Academic Legal Research Journal',
     mastTextX,
     mastheadTop + 25.5
   );
@@ -500,7 +491,7 @@ export function buildPublicationPdf(paper: Publication, issnDisplay: string): js
   // Honest Demonstration Specimen Notice Banner (ONLY when paper.isDemo === true)
   if (paper.isDemo) {
     const noticeText =
-      'DEMONSTRATION LAYOUT SPECIMEN — Structural typesetting preview illustrating KJLR academic publication format; not a formally published scholarly record.';
+      'DEMONSTRATION LAYOUT SPECIMEN — Structural typesetting preview illustrating JurisNova Law Review (JNLR) academic publication format; not a formally published scholarly record.';
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.4);
     const noticeLines = doc.splitTextToSize(noticeText, CONTENT_W - 44) as string[];
@@ -945,7 +936,7 @@ export function buildPublicationPdf(paper: Publication, issnDisplay: string): js
   // 6. END-MATTER: BIBLIOGRAPHIC & EDITORIAL RECORD TABLE
   // =========================================================================
   const metaRows: Array<[string, string]> = [
-    ['Journal', 'Koko Journal of Legal Research (KJLR)'],
+    ['Journal', 'JurisNova Law Review (JNLR)'],
     ['Publisher', 'Koko Legal Publications (Founder & Publisher: Kunal Koko)'],
     ['Document Track', trackLabel],
     ['Subject Discipline', cleanCategory],
@@ -1084,7 +1075,7 @@ export function buildPublicationPdf(paper: Publication, issnDisplay: string): js
   doc.setFontSize(8);
   doc.setTextColor(100, 112, 128);
   const colophonLines = doc.splitTextToSize(
-    'Published by Koko Legal Publications · Koko Journal of Legal Research (KJLR) · Editorial Desk: kunal2005singhh@gmail.com',
+    'Published by Koko Legal Publications · JurisNova Law Review (JNLR) · Advancing Law. Shaping Tomorrow. · Editorial Desk: kunal2005singhh@gmail.com',
     CONTENT_W - 40
   ) as string[];
   ensureSpace(colophonLines.length * 11 + 10);
@@ -1100,15 +1091,15 @@ export function buildPublicationPdf(paper: Publication, issnDisplay: string): js
   const leftRunning = buildRunningHeaderText(paper, 54);
   const rightRunning =
     paper.volume > 0
-      ? `Koko Journal of Legal Research  ·  Vol. ${paper.volume}, No. ${paper.issueNumber}`
-      : 'Koko Journal of Legal Research (KJLR)';
+      ? `JurisNova Law Review  ·  Vol. ${paper.volume}, No. ${paper.issueNumber}`
+      : 'JurisNova Law Review (JNLR)';
 
   for (let p = 1; p <= totalPages; p += 1) {
     doc.setPage(p);
 
     // Running Header on Pages 2..N (Page 1 carries the full institutional masthead)
     if (p > 1) {
-      doc.setFillColor(11, 31, 58);
+      doc.setFillColor(6, 16, 31);
       doc.rect(0, 0, pageWidth, 3, 'F');
 
       doc.setFont('times', 'italic');
@@ -1118,10 +1109,10 @@ export function buildPublicationPdf(paper: Publication, issnDisplay: string): js
 
       doc.setFont('times', 'normal');
       doc.setFontSize(8);
-      doc.setTextColor(11, 31, 58);
+      doc.setTextColor(6, 16, 31);
       doc.text(rightRunning, rightX, 36, { align: 'right' });
 
-      doc.setDrawColor(197, 163, 78);
+      doc.setDrawColor(200, 162, 74);
       doc.setLineWidth(0.55);
       doc.line(MARGIN_X, 43, rightX, 43);
     }
@@ -1138,7 +1129,7 @@ export function buildPublicationPdf(paper: Publication, issnDisplay: string): js
     doc.setFontSize(7.2);
     doc.setTextColor(100, 112, 128);
     doc.text(
-      `© ${pubYear} Koko Journal of Legal Research (KJLR) · Koko Legal Publications  |  ISSN: ${cleanIssn}`,
+      `© ${pubYear} JurisNova Law Review (JNLR) · Koko Legal Publications  |  ISSN: ${cleanIssn}`,
       MARGIN_X,
       footerTextY
     );

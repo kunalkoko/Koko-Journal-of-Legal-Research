@@ -20,10 +20,12 @@ import {
   filterBlogPosts,
   validateRegistrationInput,
   validateEmailSignInInput,
-  mapFirebaseAuthError,
+  formatAuthError,
   buildPublicationPayloadFromManuscript,
   sanitizePublicationInput,
   validateEditorAccessRequest,
+  buildPaperSlug,
+  extractPaperIdFromSlug,
   type BlogPost,
   type Manuscript,
   type Publication,
@@ -36,16 +38,27 @@ import {
   POLICY_PAGES,
 } from '../data/journalContent';
 
-test('includes all 16 required legal research categories', () => {
-  assert.equal(LEGAL_CATEGORIES.length, 16);
+test('includes all 15 required legal research categories', () => {
+  assert.equal(LEGAL_CATEGORIES.length, 15);
   assert.ok(LEGAL_CATEGORIES.includes('Constitutional Law'));
-  assert.ok(LEGAL_CATEGORIES.includes('Arbitration and Alternative Dispute Resolution'));
+  assert.ok(LEGAL_CATEGORIES.includes('Corporate Law'));
+  assert.ok(LEGAL_CATEGORIES.includes('Arbitration'));
   assert.ok(LEGAL_CATEGORIES.includes('Comparative Law'));
+  assert.ok(LEGAL_CATEGORIES.includes('Civil and Criminal Procedure'));
 });
 
-test('generateTrackingId matches schema pattern', () => {
+test('generateTrackingId matches JNLR schema pattern', () => {
   const id = generateTrackingId(2026, () => 0.25);
-  assert.match(id, /^KJLR-2026-[A-Z0-9]{6}$/);
+  assert.match(id, /^JNLR-2026-[A-Z0-9]{6}$/);
+});
+
+test('buildPaperSlug and extractPaperIdFromSlug build and resolve permanent descriptive paper URLs', () => {
+  const slug = buildPaperSlug({
+    id: 'pub-12345',
+    title: 'Constitutional Review & Judicial Accountability',
+  });
+  assert.equal(slug, 'constitutional-review-judicial-accountability--pub-12345');
+  assert.equal(extractPaperIdFromSlug(slug), 'pub-12345');
 });
 
 test('validateManuscriptSubmission rejects missing fields and invalid file formats', () => {
@@ -60,7 +73,7 @@ test('validateManuscriptSubmission rejects missing fields and invalid file forma
     keywordsText: '',
     category: 'Unknown Law',
     submissionType: 'research_paper',
-    fileName: 'paper.pdf',
+    fileName: 'paper.exe',
     fileSizeBytes: 1024,
     manuscriptContentText: '',
     originalityDeclared: false,
@@ -105,7 +118,7 @@ test('validateManuscriptSubmission accepts valid .docx submission', () => {
 test('stripAuthorMetadataForBlindReview removes author PII and redacts body text', () => {
   const manuscript: Manuscript = {
     id: 'ms-1',
-    trackingId: 'KJLR-2026-AB12CD',
+    trackingId: 'JNLR-2026-AB12CD',
     authorUid: 'uid-author-1',
     authorName: 'Meera Krishnan',
     authorEmail: 'meera@law.edu',
@@ -132,7 +145,7 @@ test('stripAuthorMetadataForBlindReview removes author PII and redacts body text
   assert.equal('authorName' in blind, false);
   assert.equal('authorEmail' in blind, false);
   assert.equal('authorUid' in blind, false);
-  assert.equal(blind.blindFileName, 'KJLR-2026-AB12CD_BLIND_COPY.docx');
+  assert.equal(blind.blindFileName, 'JNLR-2026-AB12CD_BLIND_COPY.docx');
   assert.equal(blind.blindContentText.includes('Meera Krishnan'), false);
   assert.equal(blind.blindContentText.includes('meera@law.edu'), false);
   assert.equal(blind.blindContentText.includes('National Law Study Centre'), false);
@@ -163,11 +176,12 @@ test('formatCitation produces OSCOLA, Bluebook, and APA without fabricating DOI 
   const bluebook = formatCitation(pub, 'Bluebook', 'To be assigned');
   const apa = formatCitation(pub, 'APA', 'To be assigned');
 
-  assert.ok(oscola.includes("Ananya Sen, 'Doctrinal Foundations of Judicial Independence' (2026) 1(1) Koko Journal of Legal Research 12"));
+  assert.ok(oscola.includes("Ananya Sen, 'Doctrinal Foundations of Judicial Independence' (2026) 1(1) JurisNova Law Review 12"));
   assert.equal(oscola.includes('doi.org'), false);
   assert.equal(oscola.includes('ISSN'), false);
-  assert.ok(bluebook.includes('1 Koko J. Legal Rsch. 12 (2026)'));
+  assert.ok(bluebook.includes('1 JurisNova L. Rev. 12 (2026)'));
   assert.ok(apa.includes('Sen, A. (2026). Doctrinal Foundations of Judicial Independence.'));
+  assert.ok(apa.includes('JurisNova Law Review'));
 });
 
 test('filterPublications filters by type, category, and search query', () => {
@@ -198,7 +212,7 @@ test('filterPublications filters by type, category, and search query', () => {
       affiliations: ['Affiliation'],
       abstract: 'Practical legal article on commercial arbitration.',
       keywords: ['Arbitration'],
-      category: 'Arbitration and Alternative Dispute Resolution',
+      category: 'Arbitration',
       issueId: '',
       volume: 0,
       issueNumber: 0,
@@ -324,9 +338,9 @@ test('searchJournalCatalog matches publications, categories, issues, policies, a
   assert.equal(noneRes.counts.all, 0);
 });
 
-test('generateVisibilityOrderRef matches KJLR-RVA schema pattern', () => {
+test('generateVisibilityOrderRef matches JNLR-RVA schema pattern', () => {
   const ref = generateVisibilityOrderRef(2026, () => 0.4);
-  assert.match(ref, /^KJLR-RVA-2026-[A-Z0-9]{6}$/);
+  assert.match(ref, /^JNLR-RVA-2026-[A-Z0-9]{6}$/);
 });
 
 test('validateVisibilityOrderInput enforces PDF upload, consent, platforms, and payment confirmation', () => {
@@ -379,7 +393,7 @@ test('buildUpiPaymentUri builds encoded UPI intent only for valid UPI IDs', () =
       upiId: '',
       payeeName: 'Koko Legal Publications',
       amountInr: 399,
-      transactionNote: 'KJLR Visibility',
+      transactionNote: 'JNLR Visibility',
     }),
     ''
   );
@@ -388,7 +402,7 @@ test('buildUpiPaymentUri builds encoded UPI intent only for valid UPI IDs', () =
       upiId: 'invalid-no-at-symbol',
       payeeName: 'Koko Legal Publications',
       amountInr: 399,
-      transactionNote: 'KJLR Visibility',
+      transactionNote: 'JNLR Visibility',
     }),
     ''
   );
@@ -396,7 +410,7 @@ test('buildUpiPaymentUri builds encoded UPI intent only for valid UPI IDs', () =
     upiId: 'kokolegal@upi',
     payeeName: 'Koko Legal Publications',
     amountInr: 399,
-    transactionNote: 'KJLR Visibility Assistance',
+    transactionNote: 'JNLR Visibility Assistance',
   });
   assert.ok(uri.startsWith('upi://pay?pa=kokolegal%40upi'));
   assert.ok(uri.includes('am=399.00'));
@@ -460,15 +474,15 @@ test('validateBlogPostInput rejects incomplete entries and accepts valid daily n
   const valid = validateBlogPostInput({
     title: 'Supreme Court Clarifies Limitation Norms in Commercial Arbitration Petitions',
     postType: 'Daily News',
-    category: 'Arbitration and Alternative Dispute Resolution',
-    authorName: 'KJLR Daily Legal Desk',
+    category: 'Arbitration',
+    authorName: 'JNLR Daily Legal Desk',
     summary:
       'A concise daily legal briefing summarizing the bench reasoning on statutory limitation periods under Section 34.',
     content:
       'In a significant procedural ruling delivered this week, the bench reiterated strict adherence to statutory timelines under Section 34 of the Arbitration and Conciliation Act, emphasizing predictability in commercial dispute resolution.',
     tagsText: 'Arbitration, Section 34, Daily News',
     publishDate: '2026-12-14',
-    sourceOrCitation: 'KJLR Daily Legal Desk',
+    sourceOrCitation: 'JNLR Daily Legal Desk',
     featured: true,
     status: 'Published',
   });
@@ -497,7 +511,7 @@ test('filterBlogPosts hides drafts by default, filters by postType/category/quer
       id: 'b2',
       title: 'Featured Case Note on Copyright Fair Dealing',
       postType: 'Case Update',
-      category: 'Intellectual Property Law',
+      category: 'Intellectual Property Rights',
       authorName: 'Kunal Koko',
       authorUid: 'u1',
       summary: 'Analysis of statutory fair dealing defences in academic publishing.',
@@ -512,7 +526,7 @@ test('filterBlogPosts hides drafts by default, filters by postType/category/quer
       id: 'b3',
       title: 'Unpublished Draft Blog on Corporate Governance',
       postType: 'Legal Blog',
-      category: 'Corporate and Commercial Law',
+      category: 'Corporate Law',
       authorName: 'Author',
       authorUid: 'u2',
       summary: 'Draft summary awaiting editorial review before publication.',
@@ -624,7 +638,7 @@ test('validateManuscriptSubmission validates optional authorBio length and strip
 
   const blind = stripAuthorMetadataForBlindReview({
     id: 'ms-bio-1',
-    trackingId: 'KJLR-2026-ZZ99AA',
+    trackingId: 'JNLR-2026-ZZ99AA',
     authorUid: 'uid-1',
     authorName: 'Aarav Menon',
     authorEmail: 'aarav@example.edu',
@@ -649,7 +663,7 @@ test('validateManuscriptSubmission validates optional authorBio length and strip
   assert.equal('authorBio' in blind, false);
 });
 
-test('validateRegistrationInput, validateEmailSignInInput, and mapFirebaseAuthError handle valid and invalid states', () => {
+test('validateRegistrationInput, validateEmailSignInInput, and formatAuthError handle valid and invalid states', () => {
   const badReg = validateRegistrationInput({
     fullName: 'A',
     email: 'invalid',
@@ -679,31 +693,15 @@ test('validateRegistrationInput, validateEmailSignInInput, and mapFirebaseAuthEr
   assert.ok(badLogin.errors.email);
   assert.ok(badLogin.errors.password);
 
-  assert.ok(
-    mapFirebaseAuthError({ code: 'auth/operation-not-allowed' }).includes('Firebase Console')
-  );
-  assert.ok(
-    mapFirebaseAuthError({ code: 'auth/popup-blocked' }).includes('popup')
-  );
-  assert.ok(
-    mapFirebaseAuthError({ code: 'auth/email-already-in-use' }).includes('already exists')
-  );
-  assert.ok(
-    mapFirebaseAuthError({ code: 'auth/unauthorized-domain' }, 'example.github.io').includes('example.github.io')
-  );
-  assert.ok(
-    mapFirebaseAuthError({ code: 'auth/account-exists-with-different-credential' }).includes('different sign-in method')
-  );
-  assert.ok(
-    mapFirebaseAuthError({ code: 'auth/network-request-failed' }).includes('Network error')
-  );
+  assert.equal(formatAuthError(new Error('Invalid email address or password.')), 'Invalid email address or password.');
+  assert.ok(formatAuthError('').includes('Authentication could not be completed'));
 });
 
-test('buildPublicationPayloadFromManuscript enforces Firestore bounds and preserves authorBio for direct admin approval', () => {
+test('buildPublicationPayloadFromManuscript enforces field bounds and preserves authorBio for direct admin approval', () => {
   const longAffiliation = 'Department of Constitutional & Public Law, '.repeat(6).slice(0, 220);
   const ms: Manuscript = {
     id: 'ms-direct-approve-1',
-    trackingId: 'KJLR-2026-DIR123',
+    trackingId: 'JNLR-2026-DIR123',
     authorUid: 'author-uid-1',
     authorName: 'Dr. Kavita Rao',
     authorEmail: 'kavita.rao@law.edu',
@@ -717,7 +715,7 @@ test('buildPublicationPayloadFromManuscript enforces Firestore bounds and preser
     keywords: ['Constitutional Law', 'Federalism', 'Judicial Review'],
     category: 'Constitutional Law',
     submissionType: 'research_paper',
-    fileName: 'federal_autonomy.docx',
+    fileName: 'federal_autonomy.pdf',
     fileSizeBytes: 245000,
     manuscriptContentText: '',
     originalityDeclared: true,
@@ -730,9 +728,9 @@ test('buildPublicationPayloadFromManuscript enforces Firestore bounds and preser
   const payload = buildPublicationPayloadFromManuscript(ms);
   assert.deepEqual(payload.authors, ['Dr. Kavita Rao', 'Adv. Sameer Joshi', 'Prof. Meera Nair']);
   assert.equal(payload.affiliations.length, 1);
-  assert.ok(payload.affiliations[0].length <= 160, 'Affiliation must be clamped to <=160 chars for Firestore isBoundedStringList');
+  assert.ok(payload.affiliations[0].length <= 160, 'Affiliation must be clamped to <=160 chars');
   assert.equal(payload.authorBio, ms.authorBio);
-  assert.ok(payload.bodyText.length >= 20, 'Fallback bodyText must satisfy >=20 chars when Word file had no pasted text');
+  assert.ok(payload.bodyText.length >= 20, 'Fallback bodyText must satisfy >=20 chars when file had no pasted text');
   assert.equal(payload.manuscriptId, ms.id);
   assert.equal(payload.volume, 1);
   assert.equal(payload.issueNumber, 1);
@@ -743,7 +741,7 @@ test('buildPublicationPayloadFromManuscript enforces Firestore bounds and preser
     authors: [],
     affiliations: ['x'.repeat(200)],
   });
-  assert.equal(sanitized.authors[0], 'KJLR Contributor');
+  assert.equal(sanitized.authors[0], 'JNLR Contributor');
   assert.equal(sanitized.affiliations[0].length, 160);
 });
 

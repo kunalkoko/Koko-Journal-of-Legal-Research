@@ -28,7 +28,7 @@ test('buildInquiryEmailPayload sets Reply-To, formatted subject, table template,
   );
 
   assert.equal(payload._replyto, 'rohan@law.edu');
-  assert.equal(payload._subject, '[KJLR Manuscript Query] Submission Status Inquiry');
+  assert.equal(payload._subject, '[JNLR Manuscript Query] Submission Status Inquiry');
   assert.equal(payload._template, 'table');
   assert.equal(payload._captcha, 'false');
   assert.equal(payload['Inquiry Reference'], 'inq_12345');
@@ -45,7 +45,7 @@ test('buildInquiryMailtoHref produces valid encoded mailto link to kunal2005sing
   });
 
   assert.ok(href.startsWith(`mailto:${encodeURIComponent(OFFICIAL_INQUIRY_EMAIL)}?subject=`));
-  assert.ok(href.includes(encodeURIComponent('[KJLR Editorial Board Application] Reviewer Application')));
+  assert.ok(href.includes(encodeURIComponent('[JNLR Editorial Board Application] Reviewer Application')));
   assert.ok(href.includes(encodeURIComponent('Meera Nair')));
 });
 

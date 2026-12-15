@@ -1,125 +1,153 @@
-import React from 'react';
+import React, { useId } from 'react';
 
 interface JournalLogoProps {
-  size?: 'sm' | 'md' | 'lg';
-  variant?: 'navy' | 'gold';
   className?: string;
+  size?: number;
+  variant?: 'navy' | 'light';
 }
 
-const SIZE_CLASSES: Record<NonNullable<JournalLogoProps['size']>, string> = {
-  sm: 'w-9 h-9',
-  md: 'w-12 h-12',
-  lg: 'w-20 h-20',
-};
-
 /**
- * Official short-form institutional crest emblem for Koko Journal of Legal Research (KJLR).
- * Renders crisp vector geometry at all sizes: double gold hairline frame, scales of justice,
- * and Playfair Display serif "KJLR" monogram.
+ * Official JurisNova Law Review (JNLR) Architectural Monogram Crest.
+ * Combines a deep midnight-navy architectural seal, brushed antique metallic gold
+ * framing, minimalist geometric scales of justice, and the serif "JN" monogram.
+ * Suitable for website mastheads, journal covers, PDF offprints, certificates, and documents.
  */
 export function JournalLogo({
-  size = 'sm',
-  variant = 'navy',
   className = '',
+  size = 44,
+  variant = 'navy',
 }: JournalLogoProps) {
-  const isGoldOutline = variant === 'gold';
+  const uid = useId().replace(/:/g, '');
+  const bgId = `jnlr-bg-${uid}`;
+  const goldId = `jnlr-gold-${uid}`;
+
+  const isLight = variant === 'light';
 
   return (
     <svg
-      viewBox="0 0 64 64"
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 120 120"
+      width={size}
+      height={size}
+      className={className}
       role="img"
-      aria-label="KJLR institutional emblem"
-      className={`${SIZE_CLASSES[size]} shrink-0 select-none ${className}`}
+      aria-label="JurisNova Law Review (JNLR) Official Crest"
     >
       <defs>
-        <linearGradient id={`kjlrBg-${variant}-${size}`} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor={isGoldOutline ? '#112A4C' : '#0F2747'} />
-          <stop offset="100%" stopColor="#071529" />
+        <linearGradient id={bgId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor={isLight ? '#FFFFFF' : '#06101F'} />
+          <stop offset="55%" stopColor={isLight ? '#FAF9F5' : '#0B1D38'} />
+          <stop offset="100%" stopColor={isLight ? '#F2EFE6' : '#132B50'} />
         </linearGradient>
-        <linearGradient id={`kjlrGold-${variant}-${size}`} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#E4C97E" />
-          <stop offset="50%" stopColor="#C5A34E" />
-          <stop offset="100%" stopColor="#9A7826" />
+        <linearGradient id={goldId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#F0DCA0" />
+          <stop offset="48%" stopColor="#C8A24A" />
+          <stop offset="100%" stopColor="#9B7729" />
         </linearGradient>
       </defs>
 
-      {/* Outer Institutional Crest Frame */}
-      <rect
-        x="2"
-        y="2"
-        width="60"
-        height="60"
-        rx="2"
-        fill={`url(#kjlrBg-${variant}-${size})`}
-        stroke={`url(#kjlrGold-${variant}-${size})`}
-        strokeWidth={isGoldOutline ? '2.2' : '2'}
-      />
+      {/* Architectural Field */}
+      <rect x="2" y="2" width="116" height="116" rx="3" fill={`url(#${bgId})`} />
 
-      {/* Inner Engraved Rule */}
+      {/* Outer & Inner Metallic Gold Framing */}
       <rect
-        x="6"
-        y="6"
-        width="52"
-        height="52"
-        rx="1"
+        x="7"
+        y="7"
+        width="106"
+        height="106"
+        rx="1.5"
         fill="none"
-        stroke="#C5A34E"
-        strokeOpacity="0.48"
-        strokeWidth="0.9"
+        stroke={`url(#${goldId})`}
+        strokeWidth="2"
+      />
+      <rect
+        x="13"
+        y="13"
+        width="94"
+        height="94"
+        fill="none"
+        stroke={`url(#${goldId})`}
+        strokeWidth="0.85"
+        strokeOpacity="0.68"
       />
 
-      {/* Scales of Justice */}
-      <g
-        stroke={`url(#kjlrGold-${variant}-${size})`}
+      {/* Architectural Corner Brackets */}
+      <path
+        d="M13 21 H21 V13 M107 21 H99 V13 M13 99 H21 V107 M107 99 H99 V107"
+        fill="none"
+        stroke={`url(#${goldId})`}
         strokeWidth="1.35"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        fill="none"
-      >
-        <circle cx="32" cy="12" r="1.4" fill="#E4C97E" stroke="none" />
-        <line x1="32" y1="13.4" x2="32" y2="25.5" />
-        <line x1="21.5" y1="16" x2="42.5" y2="16" />
-        <path d="M21.5 16 L18.5 21.8 L24.5 21.8 Z" strokeWidth="1" />
-        <path d="M18 21.8 Q21.5 24.4 25 21.8" fill="#C5A34E" fillOpacity="0.25" />
-        <path d="M42.5 16 L39.5 21.8 L45.5 21.8 Z" strokeWidth="1" />
-        <path d="M39 21.8 Q42.5 24.4 46 21.8" fill="#C5A34E" fillOpacity="0.25" />
-        <line x1="27.5" y1="25.5" x2="36.5" y2="25.5" />
-      </g>
-
-      {/* Hairline Divider */}
-      <line
-        x1="12"
-        y1="30"
-        x2="52"
-        y2="30"
-        stroke="#C5A34E"
-        strokeOpacity="0.42"
-        strokeWidth="0.75"
       />
 
-      {/* Short-Form Serif Monogram: KJLR */}
+      {/* Minimalist Geometric Scales of Justice */}
+      <line
+        x1="60"
+        y1="21"
+        x2="60"
+        y2="34"
+        stroke={`url(#${goldId})`}
+        strokeWidth="1.35"
+      />
+      <circle cx="60" cy="21" r="2.2" fill={`url(#${goldId})`} />
+      <line
+        x1="36"
+        y1="27"
+        x2="84"
+        y2="27"
+        stroke={`url(#${goldId})`}
+        strokeWidth="1.25"
+      />
+      <path
+        d="M36 27 L31 35 H41 Z"
+        fill="none"
+        stroke={`url(#${goldId})`}
+        strokeWidth="1.05"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M84 27 L79 35 H89 Z"
+        fill="none"
+        stroke={`url(#${goldId})`}
+        strokeWidth="1.05"
+        strokeLinejoin="round"
+      />
+
+      {/* Primary Serif JN Monogram */}
       <text
-        x="32"
-        y="45.5"
+        x="60"
+        y="77"
         textAnchor="middle"
-        fill="#FBFBF9"
+        fill={isLight ? '#06101F' : '#FFFFFF'}
         fontFamily="'Playfair Display', Georgia, 'Times New Roman', serif"
+        fontSize="44"
         fontWeight="700"
-        fontSize="16"
-        letterSpacing="1.2"
+        letterSpacing="3"
       >
-        KJLR
+        JN
       </text>
 
-      {/* Subtle Gold Base Rule */}
+      {/* Hairline Rule & Sub-Caption */}
       <line
-        x1="18"
-        y1="51.5"
-        x2="46"
-        y2="51.5"
-        stroke={`url(#kjlrGold-${variant}-${size})`}
-        strokeWidth="1.2"
+        x1="28"
+        y1="87"
+        x2="92"
+        y2="87"
+        stroke={`url(#${goldId})`}
+        strokeWidth="1"
+        strokeOpacity="0.82"
       />
+      <text
+        x="60"
+        y="99"
+        textAnchor="middle"
+        fill={isLight ? '#9B7729' : `url(#${goldId})`}
+        fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+        fontSize="8.5"
+        fontWeight="700"
+        letterSpacing="3.5"
+      >
+        LAW REVIEW
+      </text>
     </svg>
   );
 }

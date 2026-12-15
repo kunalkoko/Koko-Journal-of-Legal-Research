@@ -22,7 +22,7 @@ export class ErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error) {
-    console.error('KJLR Application Error:', error);
+    console.error('JNLR Application Error:', error);
   }
 
   render() {
@@ -31,7 +31,7 @@ export class ErrorBoundary extends React.Component<
         <div className="min-h-screen bg-[#FBFBF9] flex items-center justify-center px-6 py-16">
           <div className="max-w-xl w-full bg-white border border-[#E6E3DA] p-8 md:p-10">
             <p className="text-xs tracking-widest uppercase text-[#8B6914] font-medium mb-3">
-              Koko Journal of Legal Research (KJLR)
+              JurisNova Law Review (JNLR)
             </p>
             <h1 className="text-2xl font-serif text-[#0B1F3A] mb-3">
               Unable to complete the requested operation

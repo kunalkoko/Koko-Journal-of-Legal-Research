@@ -78,11 +78,11 @@ test('buildRunningHeaderText formats multi-author et al. and truncates cleanly',
 test('sanitizePdfFilename includes volume/issue for journal papers and omits for legal articles', () => {
   assert.match(
     sanitizePdfFilename(DEMO_SPECIMEN_PUBLICATIONS[0]),
-    /^KJLR_Vol1_Issue1_[a-z0-9_]+\.pdf$/
+    /^JNLR_Vol1_Issue1_[a-z0-9_]+\.pdf$/
   );
   assert.match(
     sanitizePdfFilename(DEMO_SPECIMEN_PUBLICATIONS[1]),
-    /^KJLR_[a-z0-9_]+\.pdf$/
+    /^JNLR_[a-z0-9_]+\.pdf$/
   );
   assert.ok(!sanitizePdfFilename(DEMO_SPECIMEN_PUBLICATIONS[1]).includes('Vol0'));
 });
@@ -91,7 +91,7 @@ test('buildPublicationPdf generates valid multi-page PDF binary for full researc
   const richPaper: Publication = {
     ...DEMO_SPECIMEN_PUBLICATIONS[0],
     isDemo: false,
-    doi: '10.12345/kjlr.2026.01.001',
+    doi: '10.12345/jnlr.2026.01.001',
     bodyText: `${DEMO_SPECIMEN_PUBLICATIONS[0].bodyText}\n\n### 4.1 Comparative Judicial Standards\n\n> Procedural fairness is not a technical ornament; it is the constitutional grammar through which public power justifies itself to citizens.\n\n- Rational nexus between statutory object and administrative measure.\n- Least restrictive means where fundamental liberties are engaged.\n\n${Array.from(
       { length: 8 },
       (_, i) =>

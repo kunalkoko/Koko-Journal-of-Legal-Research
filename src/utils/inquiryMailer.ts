@@ -45,7 +45,7 @@ export function buildInquiryEmailPayload(
     name: cleanName,
     email: cleanEmail,
     _replyto: cleanEmail,
-    _subject: `[KJLR ${data.inquiryType}] ${cleanSubject}`,
+    _subject: `[JNLR ${data.inquiryType}] ${cleanSubject}`,
     _template: 'table',
     _captcha: 'false',
     'Inquiry Reference': inquiryId,
@@ -54,7 +54,7 @@ export function buildInquiryEmailPayload(
     'Sender Email': cleanEmail,
     Subject: cleanSubject,
     Message: cleanMessage,
-    Source: 'Koko Journal of Legal Research (KJLR)',
+    Source: 'JurisNova Law Review (JNLR)',
   };
 }
 
@@ -67,7 +67,7 @@ export function buildInquiryMailtoHref(
   recipientEmail: string = OFFICIAL_INQUIRY_EMAIL
 ): string {
   const target = resolveInquiryRecipientEmail(recipientEmail);
-  const subject = `[KJLR ${data.inquiryType}] ${data.subject.trim()}`;
+  const subject = `[JNLR ${data.inquiryType}] ${data.subject.trim()}`;
   const body = [
     `Name: ${data.name.trim()}`,
     `Email: ${data.email.trim()}`,

@@ -1,8 +1,8 @@
 import React, { useState, useMemo } from 'react';
-import { ArrowLeft, ArrowRight, Check, Copy, Download, Search } from 'lucide-react';
-import { useJournal } from '../firebase/journalStore';
-import { ASSETS } from '../data/journalContent';
+import { ArrowLeft, ArrowRight, Check, Copy, Download, Link2, Search } from 'lucide-react';
+import { useJournal } from '../context/JournalContext';
 import {
+  buildPaperSlug,
   filterPublications,
   formatCitation,
   LEGAL_CATEGORIES,
@@ -10,9 +10,8 @@ import {
   type Publication,
   type PublicationType,
 } from '../utils/journalLogic';
-import { downloadPublicationPdf } from '../utils/pdfExport';
 import type { RoutePage } from './Layout';
-import { JournalLogo } from './JournalLogo';
+import { JournalCoverTemplate } from './JournalCoverTemplate';
 
 interface ArchiveProps {
   mode: 'published-papers' | 'legal-articles';
@@ -21,7 +20,7 @@ interface ArchiveProps {
 }
 
 export function PublicationsArchivePage({ mode, initialCategory = 'All', onNavigate }: ArchiveProps) {
-  const { allPublicationsIncludingDemo, publications, settings } = useJournal();
+  const { allPublicationsIncludingDemo, publications, settings, downloadPublishedPaperFile } = useJournal();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState(initialCategory || 'All');
 
@@ -134,7 +133,7 @@ export function PublicationsArchivePage({ mode, initialCategory = 'All', onNavig
             onChange={(e) => setSelectedCategory(e.target.value)}
             className="w-full px-3.5 py-2.5 bg-white border border-[#D9D5C9] text-sm text-[#0F1B2D] focus:outline-none focus:border-[#0B1F3A]"
           >
-            <option value="All">All 16 Legal Research Categories</option>
+            <option value="All">All 15 Legal Research Categories</option>
             {LEGAL_CATEGORIES.map((cat) => (
               <option key={cat} value={cat}>
                 {cat}
@@ -230,7 +229,7 @@ export function PublicationsArchivePage({ mode, initialCategory = 'All', onNavig
                   </button>
                   <button
                     type="button"
-                    onClick={() => downloadPublicationPdf(paper, settings.issn)}
+                    onClick={() => downloadPublishedPaperFile(paper)}
                     className="inline-flex items-center gap-1.5 px-3.5 py-1.5 border border-[#0B1F3A] text-xs font-medium text-[#0B1F3A] hover:bg-[#0B1F3A] hover:text-white transition-colors"
                   >
                     <Download className="w-3.5 h-3.5" />
@@ -252,7 +251,7 @@ interface IssuesPageProps {
 }
 
 export function IssuesPage({ mode, onNavigate }: IssuesPageProps) {
-  const { allIssuesIncludingDemo, allPublicationsIncludingDemo, issues, settings } = useJournal();
+  const { allIssuesIncludingDemo, allPublicationsIncludingDemo, issues, settings, downloadPublishedPaperFile } = useJournal();
 
   const currentIssue =
     allIssuesIncludingDemo.find((i) => i.status === 'current') || allIssuesIncludingDemo[0];
@@ -269,7 +268,7 @@ export function IssuesPage({ mode, onNavigate }: IssuesPageProps) {
             Previous Issues
           </h1>
           <p className="text-sm text-[#475569] mt-2 max-w-2xl">
-            Complete chronological archive of past volumes published by Koko Journal of Legal Research
+            Complete chronological archive of past volumes published by JurisNova Law Review (JNLR)
             (ISSN: <span className="font-mono">{settings.issn}</span>).
           </p>
         </div>
@@ -277,13 +276,14 @@ export function IssuesPage({ mode, onNavigate }: IssuesPageProps) {
         {archivedIssues.length === 0 ? (
           <div className="bg-white border border-[#E6E3DA] p-10 sm:p-12 grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
             <div className="md:col-span-8 space-y-3">
-              <h2 className="font-serif text-2xl text-[#0B1F3A]">
+              <h2 className="font-serif text-2xl text-[#06101F]">
                 Inaugural Volume Currently Under Preparation
               </h2>
               <p className="text-sm text-[#475569] leading-relaxed">
-                Koko Journal of Legal Research is currently preparing its inaugural issue (Volume 1,
+                JurisNova Law Review (JNLR) is currently preparing its inaugural issue (Volume 1,
                 Issue 1). As subsequent issues are released, completed volumes will be permanently
-                catalogued here with full bibliographic metadata and downloadable PDFs.
+                catalogued here with bespoke issue covers, full bibliographic metadata, and
+                downloadable PDFs.
               </p>
               <div className="pt-2 flex flex-wrap gap-3">
                 <button
@@ -313,16 +313,26 @@ export function IssuesPage({ mode, onNavigate }: IssuesPageProps) {
             {archivedIssues.map((iss) => {
               const issuePapers = allPublicationsIncludingDemo.filter((p) => p.issueId === iss.id);
               return (
-                <div key={iss.id} className="bg-white border border-[#E6E3DA] p-6 flex flex-col justify-between space-y-4">
-                  <div className="space-y-2">
-                    <p className="text-xs font-mono text-[#8B6914] tabular-nums">
-                      Vol. {iss.volume}, Issue {iss.issueNumber} · {iss.year}
-                    </p>
-                    <h2 className="font-serif text-xl text-[#0B1F3A] font-semibold">{iss.title}</h2>
-                    <p className="text-xs text-[#64748B]">
-                      {iss.period} · Published {iss.publishedDate}
-                    </p>
-                    <p className="text-sm text-[#475569] leading-relaxed">{iss.editorialNote}</p>
+                <div key={iss.id} className="bg-white border border-[#E4E0D5] p-6 flex flex-col justify-between space-y-5">
+                  <div className="space-y-4">
+                    <JournalCoverTemplate
+                      issue={iss}
+                      issn={settings.issn}
+                      publisher={settings.publisher}
+                      founderName={settings.founderName}
+                      compact
+                      className="mx-auto max-w-[240px]"
+                    />
+                    <div className="space-y-2">
+                      <p className="text-xs font-mono text-[#9B7729] tabular-nums">
+                        Vol. {iss.volume}, Issue {iss.issueNumber} · {iss.year}
+                      </p>
+                      <h2 className="font-serif text-xl text-[#06101F] font-semibold">{iss.title}</h2>
+                      <p className="text-xs text-[#64748B]">
+                        {iss.period} · Published {iss.publishedDate}
+                      </p>
+                      <p className="text-sm text-[#475569] leading-relaxed">{iss.editorialNote}</p>
+                    </div>
                   </div>
                   <div className="pt-4 border-t border-[#E6E3DA] space-y-2">
                     <p className="text-xs font-medium text-[#0B1F3A] tabular-nums">
@@ -356,32 +366,13 @@ export function IssuesPage({ mode, onNavigate }: IssuesPageProps) {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-16 space-y-12">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 pb-12 border-b border-[#E6E3DA] items-start">
-        <div className="lg:col-span-4">
-          <div className="relative aspect-[3/4] max-w-xs mx-auto lg:mx-0 bg-[#0B1F3A] border border-[#E6E3DA] overflow-hidden">
-            <img
-              src={ASSETS.journalCover}
-              alt={`Volume ${currentIssue.volume} Issue ${currentIssue.issueNumber} cover`}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-b from-[#071324]/85 via-[#071324]/30 to-[#071324]/90 p-6 flex flex-col justify-between items-center text-center">
-              <div className="space-y-1 pt-2">
-                <p className="text-[10px] tracking-[0.22em] uppercase text-[#C5A34E]">
-                  Koko Legal Publications
-                </p>
-                <p className="font-serif text-xl text-white font-semibold">
-                  Koko Journal of Legal Research
-                </p>
-              </div>
-              <JournalLogo size="lg" variant="gold" className="my-2 shadow-lg" />
-              <div className="space-y-1">
-                <p className="text-xs font-mono text-white">
-                  Vol. {currentIssue.volume} · Issue {currentIssue.issueNumber} ({currentIssue.year})
-                </p>
-                <p className="text-[11px] font-mono text-[#C5A34E]">ISSN: {settings.issn}</p>
-              </div>
-            </div>
-          </div>
+        <div className="lg:col-span-4 flex justify-center lg:justify-start">
+          <JournalCoverTemplate
+            issue={currentIssue}
+            issn={settings.issn}
+            publisher={settings.publisher}
+            founderName={settings.founderName}
+          />
         </div>
 
         <div className="lg:col-span-8 space-y-5">
@@ -471,7 +462,7 @@ export function IssuesPage({ mode, onNavigate }: IssuesPageProps) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => downloadPublicationPdf(paper, settings.issn)}
+                  onClick={() => downloadPublishedPaperFile(paper)}
                   className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0B1F3A] text-white text-xs font-medium hover:bg-[#132C50]"
                 >
                   <Download className="w-3.5 h-3.5" />
@@ -492,9 +483,10 @@ interface PaperDetailPageProps {
 }
 
 export function PaperDetailPage({ paperId, onNavigate }: PaperDetailPageProps) {
-  const { allPublicationsIncludingDemo, settings } = useJournal();
+  const { allPublicationsIncludingDemo, settings, downloadPublishedPaperFile } = useJournal();
   const [citationStyle, setCitationStyle] = useState<CitationStyle>('OSCOLA');
   const [copied, setCopied] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   const paper: Publication | undefined =
     allPublicationsIncludingDemo.find((p) => p.id === paperId) || allPublicationsIncludingDemo[0];
@@ -502,11 +494,11 @@ export function PaperDetailPage({ paperId, onNavigate }: PaperDetailPageProps) {
   if (!paper) {
     return (
       <div className="max-w-4xl mx-auto px-6 py-20 text-center space-y-4">
-        <h1 className="font-serif text-3xl text-[#0B1F3A]">Publication Not Found</h1>
+        <h1 className="font-serif text-3xl text-[#06101F]">Publication Not Found</h1>
         <button
           type="button"
           onClick={() => onNavigate('published-papers')}
-          className="px-5 py-2.5 bg-[#0B1F3A] text-white text-sm"
+          className="px-5 py-2.5 bg-[#06101F] text-white text-sm"
         >
           Back to Archive
         </button>
@@ -515,6 +507,7 @@ export function PaperDetailPage({ paperId, onNavigate }: PaperDetailPageProps) {
   }
 
   const formattedCitation = formatCitation(paper, citationStyle, settings.issn);
+  const permanentHash = `#/paper/${buildPaperSlug(paper)}`;
 
   const handleCopyCitation = async () => {
     try {
@@ -523,6 +516,17 @@ export function PaperDetailPage({ paperId, onNavigate }: PaperDetailPageProps) {
       setTimeout(() => setCopied(false), 2000);
     } catch {
       setCopied(false);
+    }
+  };
+
+  const handleCopyPermanentLink = async () => {
+    try {
+      const fullUrl = `${window.location.origin}${window.location.pathname}${permanentHash}`;
+      await navigator.clipboard.writeText(fullUrl);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      setCopiedLink(false);
     }
   };
 
@@ -536,18 +540,19 @@ export function PaperDetailPage({ paperId, onNavigate }: PaperDetailPageProps) {
           onClick={() =>
             onNavigate(paper.publicationType === 'research_paper' ? 'published-papers' : 'legal-articles')
           }
-          className="inline-flex items-center gap-2 text-xs font-medium text-[#475569] hover:text-[#0B1F3A]"
+          className="inline-flex items-center gap-2 text-xs font-medium text-[#475569] hover:text-[#06101F]"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          Back to {paper.publicationType === 'research_paper' ? 'Published Research Papers' : 'Legal Articles'}
+          Back to {paper.publicationType === 'research_paper' ? 'Research Archive' : 'Legal Articles'}
         </button>
       </div>
 
       {paper.isDemo && (
-        <div className="mb-8 bg-[#F4F3EE] border border-[#C5A34E] p-4 text-xs sm:text-sm text-[#0B1F3A]">
-          <strong>Demonstration Layout Specimen:</strong> This entry illustrates the dedicated KJLR
-          research paper page, multi-format legal citation generator, and PDF typesetting output. It
-          is not a formally published scholarly record.
+        <div className="mb-8 bg-[#F3F1EA] border border-[#C8A24A] p-4 text-xs sm:text-sm text-[#06101F]">
+          <strong>Demonstration Layout Specimen:</strong> This entry illustrates the dedicated
+          JurisNova Law Review (JNLR) research paper page, permanent descriptive URL, multi-format
+          legal citation generator, and PDF typesetting output. It is not a formally published
+          scholarly record.
         </div>
       )}
 
@@ -644,28 +649,40 @@ export function PaperDetailPage({ paperId, onNavigate }: PaperDetailPageProps) {
         {/* Right Margin Sidebar: Bibliographic Metadata, PDF Download & Citations */}
         <aside className="lg:col-span-4 space-y-6 lg:sticky lg:top-24">
           <div className="bg-white border border-[#E6E3DA] p-6 space-y-5">
-            <button
-              type="button"
-              onClick={() => downloadPublicationPdf(paper, settings.issn)}
-              className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 bg-[#0B1F3A] text-white text-sm font-medium hover:bg-[#132C50] transition-colors"
-            >
-              <Download className="w-4 h-4" />
-              Download Typeset PDF
-            </button>
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => downloadPublishedPaperFile(paper)}
+                className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 bg-[#06101F] text-white text-sm font-medium hover:bg-[#112645] transition-colors"
+              >
+                <Download className="w-4 h-4" />
+                {paper.uploadedFileName ? 'Download Uploaded PDF' : 'Download Typeset PDF'}
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyPermanentLink}
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 border border-[#D9D5C9] text-[#06101F] text-xs font-medium hover:bg-[#F3F1EA] transition-colors"
+              >
+                {copiedLink ? <Check className="w-3.5 h-3.5 text-[#9B7729]" /> : <Link2 className="w-3.5 h-3.5" />}
+                {copiedLink ? 'Permanent URL Copied' : 'Copy Permanent Paper URL'}
+              </button>
+            </div>
 
-            <dl className="divide-y divide-[#E6E3DA] text-xs">
+            <dl className="divide-y divide-[#E4E0D5] text-xs">
               <div className="py-2.5 flex justify-between gap-4">
                 <dt className="text-[#64748B]">Journal</dt>
-                <dd className="text-[#0B1F3A] font-medium text-right">{settings.abbreviation}</dd>
+                <dd className="text-[#06101F] font-medium text-right">
+                  {settings.journalName} ({settings.abbreviation})
+                </dd>
               </div>
               <div className="py-2.5 flex justify-between gap-4">
                 <dt className="text-[#64748B]">Publication Date</dt>
-                <dd className="text-[#0B1F3A] text-right">{paper.publicationDate}</dd>
+                <dd className="text-[#06101F] text-right">{paper.publicationDate}</dd>
               </div>
               {paper.volume > 0 && (
                 <div className="py-2.5 flex justify-between gap-4">
                   <dt className="text-[#64748B]">Volume &amp; Issue</dt>
-                  <dd className="font-mono text-[#0B1F3A] text-right tabular-nums">
+                  <dd className="font-mono text-[#06101F] text-right tabular-nums">
                     Vol. {paper.volume}, Issue {paper.issueNumber}
                   </dd>
                 </div>
@@ -673,23 +690,23 @@ export function PaperDetailPage({ paperId, onNavigate }: PaperDetailPageProps) {
               {paper.pageRange && (
                 <div className="py-2.5 flex justify-between gap-4">
                   <dt className="text-[#64748B]">Pages</dt>
-                  <dd className="font-mono text-[#0B1F3A] text-right tabular-nums">{paper.pageRange}</dd>
+                  <dd className="font-mono text-[#06101F] text-right tabular-nums">{paper.pageRange}</dd>
                 </div>
               )}
               <div className="py-2.5 flex justify-between gap-4">
                 <dt className="text-[#64748B]">ISSN</dt>
-                <dd className="font-mono text-[#0B1F3A] text-right">{settings.issn}</dd>
+                <dd className="font-mono text-[#06101F] text-right">{settings.issn}</dd>
               </div>
               {/* Conditional DOI — rendered ONLY when an actual DOI has been assigned */}
               {paper.doi.trim() !== '' && (
                 <div className="py-2.5 flex justify-between gap-4">
                   <dt className="text-[#64748B]">DOI</dt>
-                  <dd className="font-mono text-[#0B1F3A] text-right break-all">{paper.doi}</dd>
+                  <dd className="font-mono text-[#06101F] text-right break-all">{paper.doi}</dd>
                 </div>
               )}
               <div className="py-2.5 flex justify-between gap-4">
                 <dt className="text-[#64748B]">Publisher</dt>
-                <dd className="text-[#0B1F3A] text-right">{settings.publisher}</dd>
+                <dd className="text-[#06101F] text-right">{settings.publisher}</dd>
               </div>
             </dl>
           </div>

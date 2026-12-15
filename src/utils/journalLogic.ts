@@ -1,20 +1,19 @@
 export const LEGAL_CATEGORIES = [
   'Constitutional Law',
   'Criminal Law',
-  'Corporate and Commercial Law',
+  'Corporate Law',
   'Contract Law',
-  'Intellectual Property Rights',
-  'Human Rights Law',
-  'Environmental Law',
   'International Law',
+  'Human Rights Law',
+  'Intellectual Property Rights',
+  'Environmental Law',
+  'Cyber Law',
   'Administrative Law',
   'Family Law',
-  'Cyber Law',
-  'Arbitration and Alternative Dispute Resolution',
   'Jurisprudence',
-  'Civil Procedure',
-  'Criminal Procedure',
+  'Arbitration',
   'Comparative Law',
+  'Civil and Criminal Procedure',
 ] as const;
 
 export type LegalCategory = (typeof LEGAL_CATEGORIES)[number];
@@ -32,9 +31,43 @@ export const MANUSCRIPT_STATUSES = [
 export type ManuscriptStatus = (typeof MANUSCRIPT_STATUSES)[number];
 
 export type PublicationType = 'research_paper' | 'legal_article';
-export type UserRole = 'author' | 'reviewer' | 'editor' | 'admin';
+export type UserRole = 'author' | 'reviewer' | 'editor' | 'managing_editor' | 'owner';
+export type AccountStatus = 'active' | 'suspended' | 'deactivated';
 export type CitationStyle = 'OSCOLA' | 'Bluebook' | 'APA';
 export type ReviewRecommendation = 'Pending' | 'Accept' | 'Minor Revision' | 'Major Revision' | 'Reject';
+
+export const EDITOR_PERMISSIONS = [
+  'research_paper_editor',
+  'legal_article_editor',
+  'blog_editor',
+  'reviewer',
+  'managing_editor',
+] as const;
+
+export type EditorPermission = (typeof EDITOR_PERMISSIONS)[number];
+
+export const EDITOR_PERMISSION_LABELS: Record<EditorPermission, string> = {
+  research_paper_editor: 'Research Paper Editor',
+  legal_article_editor: 'Legal Article Editor',
+  blog_editor: 'Blog Editor',
+  reviewer: 'Reviewer',
+  managing_editor: 'Managing Editor',
+};
+
+export function getRoleDisplayLabel(role: UserRole | string): string {
+  switch (role) {
+    case 'owner':
+      return 'Founder';
+    case 'managing_editor':
+      return 'Managing Editor';
+    case 'editor':
+      return 'Editor';
+    case 'reviewer':
+      return 'Reviewer';
+    default:
+      return 'Author';
+  }
+}
 
 export interface UserProfile {
   uid: string;
@@ -46,6 +79,8 @@ export interface UserProfile {
   orcidOrProfileUrl: string;
   researchInterests: string[];
   role: UserRole;
+  editorPermissions?: EditorPermission[];
+  accountStatus?: AccountStatus;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -53,8 +88,9 @@ export interface UserProfile {
 export interface StaffMember {
   uid: string;
   displayName: string;
-  role: 'editor' | 'reviewer';
+  role: 'managing_editor' | 'editor' | 'reviewer';
   expertise: string[];
+  permissions?: EditorPermission[];
   active: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -89,6 +125,10 @@ export interface BoardMember {
   section: 'Leadership' | 'Editorial Board' | 'Peer Review Panel' | 'Advisory Board';
   affiliation: string;
   bio: string;
+  qualifications?: string;
+  expertise?: string[];
+  profileUrl?: string;
+  userUid?: string;
   displayOrder: number;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -127,10 +167,30 @@ export interface Publication {
   doi: string;
   bodyText: string;
   manuscriptId: string;
+  uploadedFileName?: string;
   isDemo?: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
+
+export type ApprovalStage =
+  | 'Submitted'
+  | 'Initial Screening'
+  | 'Editor Review'
+  | 'Awaiting Founder Approval'
+  | 'Scheduled'
+  | 'Revision Required'
+  | 'Returned to Editor'
+  | 'Draft'
+  | 'Rejected'
+  | 'Published';
+
+export type EditorialRecommendationValue =
+  | ''
+  | 'Recommend Acceptance'
+  | 'Recommend Revision'
+  | 'Recommend Rejection'
+  | 'Forwarded to Founder';
 
 export interface Manuscript {
   id: string;
@@ -149,10 +209,17 @@ export interface Manuscript {
   submissionType: PublicationType;
   fileName: string;
   fileSizeBytes: number;
+  hasUploadedFile?: boolean;
   manuscriptContentText: string;
   originalityDeclared: boolean;
   copyrightConsent: boolean;
   status: ManuscriptStatus;
+  approvalStage?: ApprovalStage;
+  assignedEditorUid?: string;
+  editorAcceptedResponsibility?: boolean;
+  editorRecommendation?: EditorialRecommendationValue;
+  editorComments?: string;
+  scheduledPublishAt?: string;
   editorialNotes: string;
   assignedReviewerUids: string[];
   createdAt?: unknown;
@@ -260,7 +327,7 @@ export function generateTrackingId(year = new Date().getFullYear(), rand = Math.
     const idx = Math.floor(rand() * alphabet.length) % alphabet.length;
     suffix += alphabet[idx];
   }
-  return `KJLR-${year}-${suffix}`;
+  return `JNLR-${year}-${suffix}`;
 }
 
 export function parseKeywords(keywordsText: string): string[] {
@@ -273,7 +340,7 @@ export function parseKeywords(keywordsText: string): string[] {
 
 export function isAcceptedManuscriptFilename(fileName: string): boolean {
   const lower = fileName.trim().toLowerCase();
-  return lower.endsWith('.doc') || lower.endsWith('.docx');
+  return lower.endsWith('.pdf') || lower.endsWith('.doc') || lower.endsWith('.docx');
 }
 
 export function validateManuscriptSubmission(input: ManuscriptFormInput): ValidationResult {
@@ -321,7 +388,7 @@ export function validateManuscriptSubmission(input: ManuscriptFormInput): Valida
   }
 
   if (!input.fileName.trim() || !isAcceptedManuscriptFilename(input.fileName)) {
-    errors.fileName = 'Attach a manuscript file in .doc or .docx format.';
+    errors.fileName = 'Attach a manuscript file in .pdf, .doc, or .docx format.';
   }
 
   if (input.fileSizeBytes > 25_000_000) {
@@ -370,7 +437,8 @@ export function stripAuthorMetadataForBlindReview(manuscript: Manuscript): {
     sanitizedText = sanitizedText.replace(new RegExp(escaped, 'gi'), '[REDACTED FOR BLIND REVIEW]');
   }
 
-  const ext = manuscript.fileName.toLowerCase().endsWith('.doc') ? '.doc' : '.docx';
+  const lowerName = manuscript.fileName.toLowerCase();
+  const ext = lowerName.endsWith('.pdf') ? '.pdf' : lowerName.endsWith('.doc') ? '.doc' : '.docx';
 
   return {
     manuscriptId: manuscript.id,
@@ -399,13 +467,13 @@ export function formatCitation(paper: Publication, style: CitationStyle, issnDis
 
   if (style === 'OSCOLA') {
     const pagePart = pages ? ` ${pages.split('-')[0]}` : '';
-    return `${authorsJoined}, '${paper.title}' (${year}) ${volIssue} Koko Journal of Legal Research${pagePart}${doiPart}.${issnNote}`;
+    return `${authorsJoined}, '${paper.title}' (${year}) ${volIssue} JurisNova Law Review${pagePart}${doiPart}.${issnNote}`;
   }
 
   if (style === 'Bluebook') {
     const firstPage = pages ? ` ${pages.split('-')[0]}` : '';
     const volNum = paper.volume > 0 ? `${paper.volume} ` : '';
-    return `${authorsJoined}, ${paper.title}, ${volNum}Koko J. Legal Rsch.${firstPage} (${year})${doiPart ? `,${doiPart}` : ''}.`;
+    return `${authorsJoined}, ${paper.title}, ${volNum}JurisNova L. Rev.${firstPage} (${year})${doiPart ? `,${doiPart}` : ''}.`;
   }
 
   // APA 7th Edition
@@ -422,7 +490,33 @@ export function formatCitation(paper: Publication, style: CitationStyle, issnDis
     })
     .join(', & ');
   const pageSuffix = pages ? `, ${pages}` : '';
-  return `${apaAuthors} (${year}). ${paper.title}. Koko Journal of Legal Research, ${volIssue}${pageSuffix}.${doiPart}`;
+  return `${apaAuthors} (${year}). ${paper.title}. JurisNova Law Review, ${volIssue}${pageSuffix}.${doiPart}`;
+}
+
+/**
+ * Builds a permanent, descriptive URL slug for an individual research paper
+ * combining a clean title slug with its immutable document identifier.
+ */
+export function buildPaperSlug(paper: Pick<Publication, 'id' | 'title'>): string {
+  const titleSlug = paper.title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 72);
+  return titleSlug ? `${titleSlug}--${paper.id}` : paper.id;
+}
+
+/**
+ * Extracts the immutable publication ID from a permanent descriptive slug (`<slug>--<id>`)
+ * or returns the raw ID directly for legacy `#/paper-detail?paper=<id>` links.
+ */
+export function extractPaperIdFromSlug(slugOrId: string): string {
+  const cleaned = slugOrId.trim();
+  const sepIndex = cleaned.lastIndexOf('--');
+  if (sepIndex !== -1 && sepIndex + 2 < cleaned.length) {
+    return cleaned.slice(sepIndex + 2);
+  }
+  return cleaned;
 }
 
 export function filterPublications(
@@ -792,7 +886,7 @@ export function searchJournalCatalog(params: {
     const internshipSecondary =
       'internship internships legal research editorial intern copy editing daily news desk law students LL.B LL.M remote coming soon waitlist notification mentorship certificate';
     const internshipScore = scoreTextMatch(
-      'KJLR Legal Research & Editorial Internship Program (Coming Soon)',
+      'JurisNova Legal Research & Editorial Internship Program (Coming Soon)',
       internshipSecondary,
       normalizedQuery,
       terms
@@ -801,7 +895,7 @@ export function searchJournalCatalog(params: {
       allMatches.push({
         id: 'program-internships',
         kind: 'policies',
-        title: 'KJLR Legal Research & Editorial Internship Program (Coming Soon)',
+        title: 'JurisNova Legal Research & Editorial Internship Program (Coming Soon)',
         subtitle: 'Upcoming Remote Academic Cohorts · Legal Research, Editorial & Daily News Desk',
         snippet: buildMatchSnippet(
           'Applications are coming soon for law students and early-career legal researchers. Zero application fee; register for launch notification when cohort intake opens.',
@@ -954,7 +1048,7 @@ export function generateVisibilityOrderRef(year = new Date().getFullYear(), rand
     const idx = Math.floor(rand() * alphabet.length) % alphabet.length;
     suffix += alphabet[idx];
   }
-  return `KJLR-RVA-${year}-${suffix}`;
+  return `JNLR-RVA-${year}-${suffix}`;
 }
 
 export function isAcceptedPdfFilename(fileName: string): boolean {
@@ -977,7 +1071,7 @@ export function buildUpiPaymentUri(params: {
   if (!pa || !pa.includes('@')) return '';
   const pn = (params.payeeName.trim() || 'Koko Legal Publications').slice(0, 80);
   const am = Number(params.amountInr).toFixed(2);
-  const tn = params.transactionNote.trim().slice(0, 80) || 'KJLR Research Visibility Assistance';
+  const tn = params.transactionNote.trim().slice(0, 80) || 'JNLR Research Visibility Assistance';
   return `upi://pay?pa=${encodeURIComponent(pa)}&pn=${encodeURIComponent(pn)}&am=${encodeURIComponent(am)}&cu=INR&tn=${encodeURIComponent(tn)}`;
 }
 
@@ -1063,7 +1157,15 @@ export const BLOG_POST_TYPES = [
 
 export type BlogPostType = (typeof BLOG_POST_TYPES)[number];
 
-export const BLOG_POST_STATUSES = ['Published', 'Draft'] as const;
+export const BLOG_POST_STATUSES = [
+  'Published',
+  'Draft',
+  'Pending Review',
+  'Awaiting Founder Approval',
+  'Revision Required',
+  'Scheduled',
+  'Rejected',
+] as const;
 export type BlogPostStatus = (typeof BLOG_POST_STATUSES)[number];
 
 export interface BlogPost {
@@ -1080,6 +1182,11 @@ export interface BlogPost {
   sourceOrCitation: string;
   featured: boolean;
   status: BlogPostStatus;
+  assignedEditorUid?: string;
+  editorRecommendation?: EditorialRecommendationValue;
+  editorComments?: string;
+  founderNotes?: string;
+  scheduledPublishAt?: string;
   isDemo?: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -1285,58 +1392,9 @@ export function validateEmailSignInInput(input: EmailSignInFormInput): Validatio
   };
 }
 
-export function mapFirebaseAuthError(error: unknown, currentHost?: string): string {
-  const code =
-    typeof error === 'object' && error !== null && 'code' in error
-      ? String((error as { code?: unknown }).code || '')
-      : '';
+export function formatAuthError(error: unknown): string {
   const msg = error instanceof Error ? error.message : String(error || '');
-  const resolvedHost =
-    currentHost ||
-    (typeof window !== 'undefined' && window.location?.hostname ? window.location.hostname : '');
-
-  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-    return 'Google sign-in popup was closed before completion. Please try again or use Email & Password below.';
-  }
-  if (code === 'auth/popup-blocked') {
-    return 'Your browser blocked the Google sign-in popup. Please allow popups for this site and retry, or register/sign in with Email & Password below.';
-  }
-  if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
-    return 'This sign-in method is not yet enabled in Firebase Authentication. The site administrator must enable Email/Password and Google providers in Firebase Console -> Authentication -> Sign-in method.';
-  }
-  if (code === 'auth/email-already-in-use') {
-    return 'An account with this email already exists. Switch to "Sign In with Email" or click "Continue with Google".';
-  }
-  if (code === 'auth/account-exists-with-different-credential') {
-    return 'An account already exists with this email using a different sign-in method. Please sign in with your original method (Google or Email/Password).';
-  }
-  if (code === 'auth/invalid-email') {
-    return 'Please enter a valid email address.';
-  }
-  if (code === 'auth/weak-password') {
-    return 'Please choose a stronger password (at least 6 characters).';
-  }
-  if (
-    code === 'auth/invalid-credential' ||
-    code === 'auth/wrong-password' ||
-    code === 'auth/user-not-found'
-  ) {
-    return 'Invalid email or password. Please check your credentials, use "Forgot Password?", or sign in with Google.';
-  }
-  if (code === 'auth/user-disabled') {
-    return 'This account has been disabled. Please contact the KJLR Editorial Office for assistance.';
-  }
-  if (code === 'auth/too-many-requests') {
-    return 'Too many attempts. Please wait a few moments and try again.';
-  }
-  if (code === 'auth/network-request-failed') {
-    return 'Network error while connecting to Firebase Authentication. Please check your internet connection and try again.';
-  }
-  if (code === 'auth/unauthorized-domain') {
-    const domainHint = resolvedHost ? ` ("${resolvedHost}")` : '';
-    return `This website domain${domainHint} is not yet authorized in Firebase Authentication. Add it under Firebase Console -> Authentication -> Settings -> Authorized domains.`;
-  }
-  return msg || 'Authentication failed. Please try again with Google or Email & Password.';
+  return msg.trim() || 'Authentication could not be completed. Please try again.';
 }
 
 // ============================================================================
@@ -1361,10 +1419,8 @@ function clampBoundedStringList(items: string[], maxItems = 10, maxItemLen = 160
 }
 
 /**
- * Converts a submitted Manuscript into a strictly Firestore-schema-compliant Publication record
- * so 1-click Admin Approval immediately publishes the manuscript live without rule mismatches
- * (e.g., safely clamping 240-char affiliations to <=160 chars for isBoundedStringList and
- * ensuring bodyText >= 20 chars even when the manuscript was uploaded purely as a Word file).
+ * Converts a submitted Manuscript into a strictly schema-compliant Publication record
+ * so Founder approval publishes the manuscript live cleanly without field-length mismatches.
  */
 export function buildPublicationPayloadFromManuscript(
   manuscript: Manuscript,
@@ -1379,7 +1435,7 @@ export function buildPublicationPayloadFromManuscript(
       .forEach((c) => rawAuthors.push(c));
   }
   const authors = clampBoundedStringList(rawAuthors, 10, 160);
-  const safeAuthors = authors.length > 0 ? authors : ['KJLR Contributor'];
+  const safeAuthors = authors.length > 0 ? authors : ['JNLR Contributor'];
 
   const affiliations = clampBoundedStringList(
     manuscript.affiliation ? [manuscript.affiliation] : [],
@@ -1394,7 +1450,7 @@ export function buildPublicationPayloadFromManuscript(
   const safeAbstract =
     rawAbstract.length >= 20
       ? rawAbstract
-      : `${rawAbstract} — Published in Koko Journal of Legal Research (KJLR).`.slice(0, 4000);
+      : `${rawAbstract} — Published in JurisNova Law Review (JNLR).`.slice(0, 4000);
 
   const rawBody = (manuscript.manuscriptContentText || '').trim();
   const safeBodyText =
@@ -1422,7 +1478,7 @@ export function buildPublicationPayloadFromManuscript(
   );
 
   return {
-    title: safeTitle.length >= 5 ? safeTitle : `${safeTitle} (KJLR)`.slice(0, 320),
+    title: safeTitle.length >= 5 ? safeTitle : `${safeTitle} (JNLR)`.slice(0, 320),
     publicationType: manuscript.submissionType,
     authors: safeAuthors,
     affiliations,
@@ -1442,7 +1498,7 @@ export function buildPublicationPayloadFromManuscript(
 }
 
 /**
- * Sanitizes direct Admin publication form input to guarantee Firestore rule bounds.
+ * Sanitizes direct publication form input to guarantee schema bounds.
  */
 export function sanitizePublicationInput(
   pub: Omit<Publication, 'id' | 'createdAt' | 'updatedAt'>
@@ -1453,7 +1509,7 @@ export function sanitizePublicationInput(
   return {
     title: pub.title.trim().slice(0, 320),
     publicationType: pub.publicationType,
-    authors: safeAuthors.length > 0 ? safeAuthors : ['KJLR Contributor'],
+    authors: safeAuthors.length > 0 ? safeAuthors : ['JNLR Contributor'],
     affiliations: clampBoundedStringList(pub.affiliations || [], 10, 160),
     authorBio: (pub.authorBio || '').trim().slice(0, 2000),
     abstract: safeAbstract,
@@ -1476,27 +1532,38 @@ export function sanitizePublicationInput(
 
 export const EDITOR_ACCESS_REQUEST_STATUSES = [
   'Pending',
+  'More Info Requested',
+  'Approved (Awaiting Activation)',
   'Approved',
+  'Rejected',
   'Declined',
   'Revoked',
 ] as const;
 
 export type EditorAccessRequestStatus = (typeof EDITOR_ACCESS_REQUEST_STATUSES)[number];
-export type EditorAccessRequestedRole = 'editor' | 'reviewer';
+export type EditorAccessRequestedRole = 'managing_editor' | 'editor' | 'reviewer';
 
 export interface EditorAccessRequest {
   id: string;
+  trackingRef?: string;
   uid: string;
   applicantName: string;
   applicantEmail: string;
   affiliation: string;
   designation: string;
+  qualifications?: string;
+  experience?: string;
   requestedRole: EditorAccessRequestedRole;
   expertise: string[];
   statement: string;
+  cvFileName?: string;
+  cvFileSizeBytes?: number;
+  hasCvFile?: boolean;
+  assignedPermissions?: EditorPermission[];
   status: EditorAccessRequestStatus;
   reviewedByEmail: string;
   reviewNote: string;
+  activatedAt?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -1506,9 +1573,24 @@ export interface EditorAccessRequestInput {
   applicantEmail: string;
   affiliation: string;
   designation: string;
+  qualifications?: string;
+  experience?: string;
   requestedRole: EditorAccessRequestedRole;
   expertiseText: string;
   statement: string;
+}
+
+export function generateEditorialApplicationRef(
+  year = new Date().getFullYear(),
+  rand = Math.random
+): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let suffix = '';
+  for (let i = 0; i < 6; i += 1) {
+    const idx = Math.floor(rand() * alphabet.length) % alphabet.length;
+    suffix += alphabet[idx];
+  }
+  return `JNLR-ED-${year}-${suffix}`;
 }
 
 export function validateEditorAccessRequest(input: EditorAccessRequestInput): ValidationResult {
@@ -1530,8 +1612,13 @@ export function validateEditorAccessRequest(input: EditorAccessRequestInput): Va
     errors.designation = 'Enter your academic or legal designation.';
   }
 
-  if (input.requestedRole !== 'editor' && input.requestedRole !== 'reviewer') {
-    errors.requestedRole = 'Select either Editorial Desk (Editor) or Peer Reviewer access.';
+  if (
+    input.requestedRole !== 'editor' &&
+    input.requestedRole !== 'reviewer' &&
+    input.requestedRole !== 'managing_editor'
+  ) {
+    errors.requestedRole =
+      'Select Managing Editor, Editorial Desk (Editor), or Peer Reviewer access.';
   }
 
   const expertise = parseKeywords(input.expertiseText);
@@ -1549,6 +1636,74 @@ export function validateEditorAccessRequest(input: EditorAccessRequestInput): Va
     errors,
   };
 }
+
+// ============================================================================
+// Founder Control System: Audit Logs, Notification Settings & Announcements
+// ============================================================================
+
+export interface AuditLogEntry {
+  id: string;
+  actorUid: string;
+  actorName: string;
+  actorEmail: string;
+  actorRole: string;
+  actionType: string;
+  targetType: string;
+  targetId: string;
+  targetTitle: string;
+  details: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface FounderNotificationSettings {
+  founderEmail: string;
+  notifyRegistration: boolean;
+  notifyLogin: boolean;
+  notifyManuscriptSubmission: boolean;
+  notifyArticleBlogSubmission: boolean;
+  notifyEditorApplication: boolean;
+  notifyEditorResponsibility: boolean;
+  notifyRevisionResubmission: boolean;
+  notifyEditorialDecisions: boolean;
+  notifyPublishedContentChanges: boolean;
+  notifyAdminActivity: boolean;
+  updatedAt?: string;
+}
+
+export interface EmailDispatchLog {
+  id: string;
+  recipientEmail: string;
+  recipientRole: string;
+  templateType: string;
+  subject: string;
+  body: string;
+  smtpSent: boolean;
+  smtpConfigured: boolean;
+  errorMessage: string;
+  createdAt: string;
+}
+
+export type AnnouncementStatus =
+  | 'Draft'
+  | 'Pending Approval'
+  | 'Scheduled'
+  | 'Published'
+  | 'Rejected';
+
+export interface WebsiteAnnouncement {
+  id: string;
+  title: string;
+  message: string;
+  linkRoute: string;
+  status: AnnouncementStatus;
+  scheduledPublishAt: string;
+  createdByUid: string;
+  createdByName: string;
+  approvedByEmail: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 
 
 
